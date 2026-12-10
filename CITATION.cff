@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you cite this work, please cite the formal non-comparability and abstention law paper and reproducible FormalGen/Lean/JAX kit."
+title: "Formal Non-Comparability and Abstention Laws for Cross-Device Corneal Tomography Progression Referrals"
+authors:
+  - family-names: Hamilton
+    given-names: Christopher
+    email: christopherhamiltonresearch@gmail.com
+version: 1.0.0
+date-released: 2026-12-09
+license: Apache-2.0

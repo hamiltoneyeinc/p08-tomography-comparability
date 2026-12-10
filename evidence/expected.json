@@ -1,0 +1,78 @@
+{
+  "project": "p08-tomography-comparability",
+  "frozen_before_sim": true,
+  "progression_threshold_D": 1.0,
+  "posterior_bfs_threshold_um": 15.0,
+  "checks": {
+    "formalgen_static_accepted": {
+      "must_be": true
+    },
+    "lean_standard_axioms_only": {
+      "must_be": true
+    },
+    "normal_conv_bias_exceeds_1D": {
+      "min_D": 1.0,
+      "max_D": 1.15
+    },
+    "post_lasik_conv_bias_D": {
+      "min_D": 1.7,
+      "max_D": 1.9
+    },
+    "kc_conv_bias_D": {
+      "min_D": 1.4,
+      "max_D": 2.2
+    },
+    "registration_trans_recovery_um": {
+      "max_um": 0.5
+    },
+    "registration_rot_recovery_deg": {
+      "max_deg": 0.005
+    },
+    "registration_surface_rmse_after_um": {
+      "max_um": 0.5
+    },
+    "gci_bfs_post_elev_fine_pct": {
+      "max_pct": 0.5
+    },
+    "gci_bfs_post_elev_p_obs": {
+      "min_p": 1.5,
+      "max_p": 2.5
+    },
+    "gci_discrete_kmax_fine_pct": {
+      "max_pct": 0.5
+    },
+    "witness_false_prog_raw_exceeds_D": {
+      "min_D": 1.5
+    },
+    "witness_false_prog_raw_gate": {
+      "must_be": "NOT_COMPARABLE"
+    },
+    "witness_false_prog_aligned_abs_D": {
+      "max_D": 0.05
+    },
+    "witness_false_prog_aligned_gate": {
+      "must_be": "CERTIFIED_STABLE"
+    },
+    "witness_masked_prog_true_D": {
+      "min_D": 1.25
+    },
+    "witness_masked_prog_raw_below_D": {
+      "max_D": 0.35
+    },
+    "witness_masked_prog_raw_gate": {
+      "must_be": "NOT_COMPARABLE"
+    },
+    "witness_masked_prog_aligned_gate": {
+      "must_be": "CERTIFIED_PROGRESSION"
+    },
+    "witness_posterior_only_delta_simk_D": {
+      "max_abs_D": 1e-9
+    },
+    "witness_posterior_only_bfs_jump_um": {
+      "min_um": 15.0
+    },
+    "witness_posterior_only_power_shift_neg_D": {
+      "max_D": -0.05
+    }
+  }
+}

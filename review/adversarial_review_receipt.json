@@ -1,0 +1,47 @@
+{
+  "project": "P08",
+  "reviewer_family": "codex",
+  "audit_command": "CODEX_NO_CONTEXT=1 codex-audit.sh --effort high",
+  "initial_verdict": "BLOCKED",
+  "verdict": "APPROVED",
+  "second_review_loop": false,
+  "blocking_findings_closed": [
+    {
+      "id": "B1",
+      "summary": "Directional fixed offset separability vs symmetric uncertainty interval.",
+      "resolution": "Proved exact iff directional-offset dichotomy theorem `OptoFormalWave3.TomographyBridge.directional_offset_dichotomy` in Lean 4.12.0 showing known constant offsets (b_lo = b_hi) are separable by subtraction while unobservable Placido posterior-ratio interval width (2.05 D on KC cone, 1.54 D on normal eye, both > 1.00 D) remains strictly non-separable even under fixed population-offset subtraction."
+    },
+    {
+      "id": "B2",
+      "summary": "Oracle-supplied alignment budgets and inconsistent endpoints in W1/W2 plus hardcoded Fig 1A marker.",
+      "resolution": "Replaced all gate budgets with strictly observable-only zero-oracle budgets calibrated from baseline S1 canonical tilts (L_ax, L_pr) plus discretization floor; unified W1 (axial Kmax) and W2 (tangential/principal Kmax) onto consistent endpoints before and after alignment; enforced observable envelope soundness (|delta_obs - delta_true| <= B_obs) in checks.json; plotted exact computed budgets for both aligned witnesses in Fig 1A."
+    },
+    {
+      "id": "B3",
+      "summary": "Missing azimuthal gradient term in discrete polar FD axial curvature, negative GCI guard gap, and unenforced witness contract checks.",
+      "resolution": "Added periodic 2nd-order azimuthal FD derivative to W_fd matching continuous autodiff axial curvature to 0.0001 D; enforced strict monotonicity and positivity in celik_gci (returning inf/valid=False on diverging triplets); added 6 contract-integrity checks (28/28 total) covering W1 raw RMSE, W2/W3 posterior BFS, W3 anterior Kmax=0, FD-vs-analytic agreement, longitudinal W3/ICP monotonicity, and observable envelope soundness."
+    },
+    {
+      "id": "B4",
+      "summary": "Unmatched anterior/posterior principal curvature pairing and vertical height thickness surrogate.",
+      "resolution": "Replaced scalar pairing with exact 2x2 Weingarten shape operators, normal-ray Newton intersection for exact normal stromal thickness t_normal, shared anterior-meridian posterior curvature projection, and exact 2x2 Keating thick-cornea Gaussian power matrix."
+    },
+    {
+      "id": "B5",
+      "summary": "Literal #R( inside Typst backticks and stale receipt/PDF hashes.",
+      "resolution": "Replaced every backtick-wrapped #R(...) call with #raw(R(data, ...)), strengthened verify_p08.sh to fail on any #R in both pdftotext and pdftotext -layout, and replayed verify_p08.sh end-to-end as the final sealing build."
+    }
+  ],
+  "advisories_closed": [
+    "A1: Restored explicit posterior-only and strict decentration hypotheses in abstract and body of paper.typ.",
+    "A2: Reported matched cone-apex posterior elevation relative to both fixed baseline BFS (+24.86 um W3, +32.25 um W2) and refit floating BFS (+17.90 um W3, +17.19 um W2), plus 3-grid GCI on the longitudinal W3 cone jump (p=1.967, GCI=0.052%).",
+    "A3: Explicitly disclosed noiseless same-model smooth registration, axisymmetric optical-axis roll non-identifiability, 97x97 raster ICP errors, and specular-normal vertex proxy.",
+    "A4: Upgraded toy_csv_comparator.py and worker three_zone_gate to exact Decimal boundary arithmetic (tested at r_align = 2^-53) and cited McAlinden (2011) strictly for intra-device Pentacam HR repeatability."
+  ],
+  "post_fix_replay": {
+    "command": "verify_p08.sh",
+    "exit_code": 0,
+    "checks_passed": "28/28",
+    "receipt_sha256": "db04614028c91d4b34a3ae45e4b401f17d86ae4e3f23788dd5c630d8221bf39f"
+  }
+}

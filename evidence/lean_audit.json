@@ -1,0 +1,95 @@
+{
+  "passed": true,
+  "wave3_tomography_count": 13,
+  "p08_bridge_count": 3,
+  "total_audited_count": 16,
+  "wave3_tomography_axioms": {
+    "OptoFormalWave3.TomographyBridge.corneal_two_surface_vs_simk_identity": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.simk_overestimates_true_power_iff": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.gullstrand_simk_overestimates_true_power": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.posterior_only_ectasia_simk_blind": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.paraboloid_shift_tilt_piston_decomposition": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.decentration_elevation_bias_strict_mono_delta": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.decentration_elevation_bias_steeper_cornea_worse": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.strict_non_comparability_iff": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.false_alarm_from_stable_iff": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.masked_progression_zero_obs_iff": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.binary_classifier_impossibility_half_tau": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.three_zone_gate_soundness": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "OptoFormalWave3.TomographyBridge.directional_offset_dichotomy": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  },
+  "p08_bridge_axioms": {
+    "Projects.P08.p08_fg_bridge_conv_bias_positive": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "Projects.P08.p08_fg_bridge_non_comparable_iff": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ],
+    "Projects.P08.p08_fg_bridge_decentration_elevation": [
+      "propext",
+      "Classical.choice",
+      "Quot.sound"
+    ]
+  },
+  "static_wrapper": {
+    "certificate_sha256": "4a4682b2cae7a1604e7495a1b34bd0ef9a7b3ff7eeba5284cf67b05c3cb36a2d",
+    "wrapper_sha256": "aaf82f580a89cbb135dc14b6353c214507660706991858f1e7433aa9362de678",
+    "deterministic_transform_verified": true
+  }
+}
