@@ -1,14 +1,158 @@
-#import "opto_paper.typ": opto_paper, R
+// Compile from the repository root: typst compile --root . --creation-timestamp 1797465600 paper/paper.typ paper/paper.pdf
+#import "opto_paper.typ": opto_paper, R, doi_link, toprule, midrule, bottomrule
 
 #let data = json("../evidence/results.json")
+#let expected = json("../evidence/expected.json")
+#let receipt = json("../evidence/receipt.json")
+#let checks = json("../evidence/checks.json")
+#let audit = json("../evidence/lean_audit.json")
+#let review = json("../review/adversarial_review_receipt.json")
+#let limits = expected.checks
+
+#let num(key) = float(R(data, key))
+#let signed(value) = value.replace("-", "−")
+#let sci(value) = {
+  let (mantissa, exponent) = value.split("e")
+  $#mantissa times 10^(#int(exponent))$
+}
+
+// Print the magnitude of a float with a fixed number of decimals.
+#let fixed(x, digits) = {
+  let unit = calc.pow(10, digits)
+  let scaled = int(calc.round(calc.abs(x) * unit))
+  let fraction = str(calc.rem(scaled, unit))
+  str(calc.quo(scaled, unit)) + "." + "0" * (digits - fraction.len()) + fraction
+}
+
+// Theorem and audit counts come from the Lean sources and must match the receipts.
+#let count_lines(path, prefix) = read(path).matches(regex("(?m)^" + prefix)).len()
+#let static_path = "../lean/FormalGenP08StaticCertificate.lean"
+#let n_static = count_lines(static_path, "theorem ")
+#let n_declared = count_lines(static_path, "#print axioms ")
+#let n_upstream = count_lines(static_path, "#print axioms FormalGen\\.")
+#let n_library = count_lines("../lean/OptoFormalWave3/TomographyBridge.lean", "theorem ")
+#let n_bridge = count_lines("../lean/Projects/P08.lean", "theorem ")
+#let n_audited = count_lines("../lean/Projects/P08Audit.lean", "#print axioms ")
+#assert.eq(str(n_static), data.fg_static_theorems)
+#assert.eq(str(n_declared), data.fg_static_axioms_audited)
+#assert.eq(str(n_library), data.wave3_tomo_theorems)
+#assert.eq(str(n_bridge), data.bridge_p08_theorems)
+#assert.eq(str(n_library + n_bridge), data.total_custom_theorems)
+#assert.eq((n_static, n_declared, n_upstream), (27, 53, 8))
+#assert.eq((n_library, n_bridge, n_audited), (13, 3, 16))
+#assert.eq((n_library, n_bridge, n_audited), (audit.wave3_tomography_count, audit.p08_bridge_count, audit.total_audited_count))
+// The namespace wrapper repeats the emitted theorems and contains no audit commands.
+#assert.eq(count_lines("../lean/Projects/P08StaticCert.lean", "theorem "), n_static)
+#assert.eq(count_lines("../lean/Projects/P08StaticCert.lean", "#print axioms "), 0)
+#assert(audit.passed and audit.static_wrapper.deterministic_transform_verified)
+#assert.eq(receipt.outputs.formalgen_static_cert, audit.static_wrapper.certificate_sha256)
+#assert.eq(receipt.vendor.vendor_commit.slice(0, 8), data.vendor_commit_short)
+#assert.eq(receipt.outputs.at("paper.pdf").slice(0, 8), "70869d3d")
+
+// Every gate must pass, and the reported values must lie inside the declared thresholds.
+#assert.eq((receipt.checks.len(), checks.total_count, checks.passed_count, limits.len()), (30, 28, 28, 22))
+#assert(checks.all_passed and receipt.all_passed and receipt.checks.all(c => c.passed))
+#for (key, value) in receipt.metrics { assert.eq(value, R(data, key)) }
+#assert.eq((expected.progression_threshold_D, expected.posterior_bfs_threshold_um), (1.0, 15.0))
+#let tau_d = expected.progression_threshold_D
+#for (key, gate) in (
+  ("norm_conv_bias", limits.normal_conv_bias_exceeds_1D),
+  ("lasik_conv_bias", limits.post_lasik_conv_bias_D),
+  ("kc_conv_bias_cone", limits.kc_conv_bias_D),
+) { assert(gate.min_D <= num(key) and num(key) <= gate.max_D) }
+#assert(num("reg_trans_err_um") <= limits.registration_trans_recovery_um.max_um)
+#assert(num("reg_rot_err_deg") <= limits.registration_rot_recovery_deg.max_deg)
+#assert(num("reg_post_rmse_um") <= limits.registration_surface_rmse_after_um.max_um)
+#assert(num("gci_bfs_pct") <= limits.gci_bfs_post_elev_fine_pct.max_pct)
+#assert(num("gci_bfs_p") >= limits.gci_bfs_post_elev_p_obs.min_p and num("gci_bfs_p") <= limits.gci_bfs_post_elev_p_obs.max_p)
+#assert(num("gci_kmax_pct") <= limits.gci_discrete_kmax_fine_pct.max_pct)
+#assert(num("wf_raw_delta") >= limits.witness_false_prog_raw_exceeds_D.min_D)
+#assert(num("wf_aligned_delta") <= limits.witness_false_prog_aligned_abs_D.max_D)
+#assert(num("wm_true_pr") >= limits.witness_masked_prog_true_D.min_D)
+#assert(num("wm_raw_delta") <= limits.witness_masked_prog_raw_below_D.max_D)
+#assert(num("wp_delta_simk") == 0)
+#assert(num("wp_cone_refit_um") >= limits.witness_posterior_only_bfs_jump_um.min_um)
+#assert(num("wp_cone_comeri_D") <= limits.witness_posterior_only_power_shift_neg_D.max_D)
+#assert(num("wm_post_cone_refit_um") >= expected.posterior_bfs_threshold_um)
+
+// Closed forms in millimeters and diopters. They do not use the simulator.
+#let simk(front, nk: 1.3375) = (nk - 1) / front * 1000
+#let gaussian(front, back, depth, nc: 1.376, na: 1.336) = {
+  let f = (nc - 1) / front * 1000
+  let b = (na - nc) / back * 1000
+  f + b - depth / 1000 / nc * f * b
+}
+#for (front, back, depth, keys) in (
+  (7.75, 6.50, 0.540, ("norm_P_simk", "norm_P_true", "norm_conv_bias")),
+  (9.00, 6.50, 0.440, ("lasik_P_simk", "lasik_P_true", "lasik_conv_bias")),
+  (7.45, 6.10, 0.470, ("kc_P_simk_apex", "kc_P_true_apex", "kc_conv_bias_apex")),
+) {
+  let (single, two) = (simk(front), gaussian(front, back, depth))
+  assert.eq((fixed(single, 2), fixed(two, 2), fixed(single - two, 2)), keys.map(key => R(data, key)))
+}
+#let offset_low(front) = simk(front) - gaussian(front, 0.88 * front, 0.62)
+#let offset_high(front) = simk(front) - gaussian(front, 0.70 * front, 0.38)
+#let cone_radius = 337.5 / num("kc_P_simk_cone")
+#assert.eq(
+  (cone_radius, offset_low(cone_radius), offset_high(cone_radius), offset_high(cone_radius) - offset_low(cone_radius)).map(x => fixed(x, 2)),
+  ("unobs_kc_Ra", "unobs_kc_blo", "unobs_kc_bhi", "unobs_kc_width").map(key => R(data, key)),
+)
+#assert.eq(fixed(offset_high(7.75) - offset_low(7.75), 2), R(data, "unobs_norm_width"))
+#let apex_shift = gaussian(7.45, 5.85, 0.452) - gaussian(7.45, 6.10, 0.470)
+#assert(apex_shift < 0)
+#assert.eq("-" + fixed(apex_shift, 2), R(data, "wp_apex_power_D"))
+// Extremes of the convention bias and of the tilt half-span over the FormalGen domain.
+#let box_low = simk(9.5, nk: 1.337) - gaussian(9.5, 0.88 * 9.5, 0.62, nc: 1.375, na: 1.337)
+#let box_high = simk(5.5, nk: 1.338) - gaussian(5.5, 0.70 * 5.5, 0.38, nc: 1.377, na: 1.335)
+#let span_high = 4.5 * 0.60 / 5.5
+#assert.eq((fixed(box_low, 2), fixed(box_high, 2), fixed(span_high, 3)), ("0.46", "3.61", "0.491"))
+#assert.eq((fixed(4000 * 0.3 / 7.75, 1), fixed(4000 * 0.3 / 7.45, 1)), (R(data, "dec_0p3_norm_lean"), R(data, "dec_0p3_kc_lean")))
+#for eye in ("norm", "kc") { assert(calc.round(100 * (num("dec_0p3_" + eye + "_num") / num("dec_0p3_" + eye + "_lean") - 1)) == 12) }
+
+// Scenario arithmetic. The five-digit sensitivity comes from the raw run, which is not public.
+#let l_axial = 0.02867
+#let floor_d = 0.010
+#assert.eq(fixed(l_axial, 4), R(data, "lip_ax_D_per_um"))
+#assert.eq(fixed(l_axial * num("reg_raw_rmse_um") + floor_d, 2), R(data, "wf_ralign_obs"))
+#assert.eq(fixed(l_axial * num("wm_reg_rmse_um") + floor_d, 3), R(data, "wm_aligned_ax_r"))
+#assert.eq(fixed(num("lip_pr_D_per_um") * num("wm_reg_rmse_um") + floor_d, 3), R(data, "wm_aligned_pr_r"))
+#assert.eq(fixed(num("wf_bconv") + num("wf_ralign_obs"), 2), R(data, "wf_raw_B"))
+#assert.eq(fixed(num("wm_raw_bconv") + num("wm_raw_ralign"), 2), R(data, "wm_raw_B"))
+#assert.eq("+" + fixed(num("wf_bconv") + num("wf_tilt_actual"), 2), R(data, "wf_raw_delta"))
+#let masked = num("wm_true_pr") - num("wm_raw_delta")
+#let missed = num("wm_true_ax") - num("wm_aligned_ax")
+#assert.eq((fixed(masked, 2), fixed(masked - num("wm_raw_bconv"), 2), fixed(missed, 2)), ("2.17", "0.01", "0.35"))
+#let decide(change, budget) = {
+  if calc.abs(change) + budget < tau_d { "stable" } else if change - budget >= tau_d { "progression" } else { "abstain" }
+}
+#assert.eq(decide(num("wf_raw_delta"), num("wf_raw_B")), "abstain")
+#assert.eq(decide(num("wf_aligned_delta"), num("wf_aligned_r")), "stable")
+#assert.eq(decide(num("wm_raw_delta"), num("wm_raw_B")), "abstain")
+#assert.eq(decide(num("wm_aligned_pr"), num("wm_aligned_pr_r")), "progression")
+#assert.eq(decide(num("wm_aligned_ax"), num("wm_aligned_ax_r")), "progression")
+#assert.eq(decide(num("wm_aligned_ax"), missed), "abstain")
+
+// The stored order (1.93) and the rounded end values confine the middle raster RMSE and the pairwise slopes.
+#let order_low = calc.pow(2.0, num("dicp_p_obs") - 0.005)
+#let order_high = calc.pow(2.0, num("dicp_p_obs") + 0.005)
+#let mid_high = (0.955 + order_low * 0.0605) / (1 + order_low)
+#let mid_low = calc.max(0.245, (0.945 + order_high * 0.0595) / (1 + order_high))
+#let slopes = (0.945 / mid_high, 0.955 / mid_low, mid_low / 0.0605, mid_high / 0.0595).map(x => fixed(calc.log(x, base: 2), 2))
+#assert.eq((fixed(mid_low, 3), fixed(mid_high, 3), ..slopes), ("0.245", "0.247", "1.94", "1.96", "2.02", "2.05"))
+
+#let repo = "https://github.com/hamiltoneyeinc/p08-tomography-comparability"
 
 #show: opto_paper.with(
   title: "Formal Non-Comparability and Abstention Laws for Cross-Device Corneal Tomography Progression Referrals",
-  header_title: "Cross-Device Corneal Tomography Non-Comparability & Abstention",
-  subtitle: "Unmodified FormalGen Static Composition, Lean 4.12.0 Impossibility & Abstention Proofs, and Synthetic 6-DOF SE(3) Rigid-Registration Tests",
+  running_title: "Cross-Device Corneal Tomography Non-Comparability and Abstention",
+  subtitle: [Unmodified FormalGen Static Composition, Lean 4.12.0 Impossibility and Abstention Proofs, and Synthetic Rigid-Registration Tests],
   authors: ("Christopher Hamilton, O.D.",),
-  affiliations: ("Hamilton Eye, Brandon, Florida, USA", "christopherhamiltonresearch@gmail.com"),
-  date: "December 9, 2026",
+  affiliations: ("Hamilton Eye, Brandon, Florida, USA",),
+  orcid: "0009-0007-5367-8615",
+  email: "christopherhamiltonresearch@gmail.com",
+  date: "December 17, 2026 (v1.1.0; first released December 9, 2026)",
+  doi: "10.5281/zenodo.25333568",
+  concept_doi: "10.5281/zenodo.25052819",
   keywords: (
     "keratoconus progression",
     "corneal tomography",
@@ -21,126 +165,345 @@
     "Lean 4",
   ),
   abstract: [
-    Longitudinal keratoconus monitoring and corneal cross-linking (CXL) referral decisions often span heterogeneous corneal imaging platforms—for example, a baseline Placido videokeratoscope reporting single-surface simulated keratometry (SimK at $n_k = 1.3375$) followed by a Scheimpflug or anterior-segment optical coherence tomography (AS-OCT) tomographer reporting modeled two-surface Gaussian corneal power ($n_c = 1.376, n_a = 1.336$), posterior best-fit sphere (BFS) elevation, and anterior maximum curvature ($K_"max"$). Within-device Pentacam HR repeatability has been characterized (McAlinden, Khadka & Pesudovs, 2011), and inter-device agreement has been studied between a combined AS-OCT/Placido instrument and Scheimpflug cameras (Savini et al., 2018) and between MS-39 and Pentacam HR in keratoconus (Seiler, Mueller & Baiao, 2022). Here we analyze the mathematical consequences of directly subtracting non-harmonized cross-device measurements against illustrative scalar steepening cutoffs (e.g., $tau = 1.00$ D), proving conditional non-comparability theorems for declared scalar discrepancy models in unmodified upstream FormalGen (Lean 4.12.0 + Mathlib; Marom & Buehler, 2026) and companion Lean 4 modules, and separately illustrating them on synthetic 3D corneal surfaces in float64 JAX. FormalGen checks a two-map exact-SI static pipeline (#R(data, "fg_static_theorems") theorems, #R(data, "fg_static_axioms_audited") audited declarations) proving strict positivity of the SimK-minus-two-surface convention bias ($b_"conv" = P_"SimK" - P_G gt.eq 0.30$ D) across the declared model domain $R_a in [5.5, 9.5]$ mm, $rho = R_p / R_a in [0.70, 0.88]$, $t_c in [380, 620]$ µm. Companion Lean modules (#R(data, "total_custom_theorems") audited theorems under standard axioms only) formalize five structural results: (1) the exact paraxial thick-cornea vs. SimK discrepancy and *posterior-only power blindness* ($Delta P_"SimK" = 0$ identically while $P_(G,2) < P_(G,1)$); (2) exact paraboloid decentration tilt/piston decomposition and steeper-paraboloid amplification; (3) the *Abstention Equivalence Theorem* showing that no observation can guarantee $|Delta_"true"| < tau$, stable-eye false-alarm reachability, and zero-change masking of threshold progression are each equivalent to $r_"align" + b_"conv" gt.eq tau$ under symmetric error $|Delta_"obs" - Delta_"true"| lt.eq r_"align" + b_"conv"$; (4) for the two point hypotheses $Delta_"true" = 0$ and $Delta_"true" = tau$, both the symmetric *Binary Classifier Impossibility Theorem* ($r_"align" + b_"conv" gt.eq tau / 2$) and the *Directional-Offset Dichotomy Theorem* showing zero-error classification exists *if and only if* $(b_"hi" - b_"lo") + 2 r_"align" < tau$; and (5) soundness of two decision rules (`VERIFIED_STABLE` for $|Delta_"obs"| + B < tau$, `VERIFIED_PROGRESSION` for $Delta_"obs" - B gt.eq tau$) and tightness of the positive-threshold ambiguity interval $[tau - B, tau + B)$. Because anterior-only Placido maps omit $rho in [0.70, 0.88]$ and $t_c in [380, 620]$ µm, the unobservable convention-offset interval at a keratoconic cone radius ($R_a =$ #R(data, "unobs_kc_Ra") mm) spans #R(data, "unobs_kc_blo")–#R(data, "unobs_kc_bhi") D—a width of #R(data, "unobs_kc_width") D $> tau = 1.00$ D (#R(data, "unobs_norm_width") D at $R_a = 7.75$ mm), defeating fixed population-offset subtraction for that mixed-convention scalar. On idealized 3D surfaces using a local two-surface paraxial curvature-tensor model and uniform $r = 2.0$ 3-grid Celik convergence (posterior BFS cone elevation $p =$ #R(data, "gci_bfs_p"), GCI #R(data, "gci_bfs_pct")%\; longitudinal cone jump $p =$ #R(data, "gci_w3_p"), GCI #R(data, "gci_w3_pct")%\; discrete FD axial $K_"max"$ GCI #R(data, "gci_kmax_pct")%), we illustrate three synthetic cross-device scenarios using endpoint-specific discrepancy estimates derived from baseline tilt perturbations and elevation RMSE (zero ground-truth inputs, not validated worst-case bounds): (A) a *false-progression scenario* on a stable keratoconic cornea (raw OCT-to-Placido axial $Delta_"obs" =$ #R(data, "wf_raw_delta") D, estimate $B =$ #R(data, "wf_raw_B") D → abstain; after 6-DOF alignment and unified anterior axial convention, #R(data, "wf_aligned_delta") D → below-threshold illustrative output); (B) a *masked-progression scenario* on a steepening cone (#R(data, "wm_true_pr") D imposed anterior tangential steepening yielding #R(data, "wm_raw_delta") D raw Placido-to-OCT change, signed discrepancy $-2.17$ D → abstain; recovered on the unified anterior tangential endpoint at #R(data, "wm_aligned_pr") D with $r_"align,est" =$ #R(data, "wm_aligned_pr_r") D → above-threshold illustrative output, whereas the aligned *axial* endpoint exhibits a $0.35$ D residual—#R(data, "wm_aligned_ax") vs. #R(data, "wm_true_ax") D—exceeding its #R(data, "wm_aligned_ax_r") D tilt-calibrated estimate and illustrating why height RMSE does not bound second-derivative curvature drift under non-rigid progression); and (C) *synthetic posterior steepening and thinning with unchanged anterior geometry* ($Delta "SimK" =$ #R(data, "wp_delta_simk") D while matched-landmark posterior elevation rises #R(data, "wp_cone_refit_um") µm refit / #R(data, "wp_cone_fixed_um") µm fixed-BFS and modeled local two-surface cone power shifts #R(data, "wp_cone_comeri_D") D).
-  ],
-  epistemic_note: [
-    Lean 4 proves conditional algebraic optical-convention identities, paraboloid decentration monotonicity, symmetric and directional-interval point-hypothesis separation theorems, and two-rule gating soundness strictly under the declared scalar discrepancy models; FormalGen checks composition, domain preservation, and definedness of the declared SI maps on their bounded box; and the float64 JAX tests evaluate idealized analytical conicoid and Gaussian-cone surfaces without epithelial remodeling, tear-film noise, oblique-incidence Snell refraction, ray distortion through scarred stroma, or clinical test–retest variance. Empirical elevation-RMSE discrepancy estimates in the synthetic scenarios do not use simulated ground truth as inputs, but they are NOT validated worst-case upper bounds (explicitly witnessed by Witness B's aligned axial endpoint). Smooth-surface 6-DOF Levenberg–Marquardt recovery is a noiseless same-model test (axisymmetric surfaces do not identify optical-axis roll), and coaxial zero-gradient centering is a specular-normal proxy rather than a full Placido reflection ray-trace. This study establishes mathematical and computational gating principles and is not a cleared medical device or standalone CXL treatment directive.
+    Keratoconus follow-up often spans two devices. A Placido topographer reports simulated keratometry (SimK) from the anterior surface, while a tomographer can report a two-surface corneal power. We ask when a change computed across such devices can be compared with a progression cutoff $tau$, here an illustrative 1.00 D. Lean 4 proofs linked to FormalGen split the error into an alignment term $r$ and a convention bias $b$. If $r + b >= tau$, no observation can guarantee that an eye is stable. If $r + b >= tau\/2$, no two-way rule can separate zero change from a change of $tau$. A known constant offset can be subtracted, but an uncertain one cannot: error-free separation exists if and only if the offset width plus $2r$ is below $tau$. A Placido map does not measure posterior shape or thickness. Over the declared ranges of both, the width is #R(data, "unobs_kc_width") D at a keratoconic cone. Synthetic 3D corneas illustrate these laws. A stable cone appears to change by #R(data, "wf_raw_delta") D, and a cone that steepens by #R(data, "wm_true_pr") D appears to change by #signed(R(data, "wm_raw_delta")) D. Rigid registration and one shared anterior convention recover #R(data, "wf_aligned_delta") D and #R(data, "wm_aligned_pr") D. The same registration misses an axial endpoint by #fixed(missed, 2) D, almost five times its estimated error, so the error estimates are not bounds. The surfaces omit measurement noise and biological variation. The study is not a diagnostic or treatment rule.
   ],
 )
 
 = Introduction
 
-Timely detection of keratoconus progression guides referral for corneal cross-linking (CXL) before irreversible stromal thinning and irregular astigmatism accumulate (Gomes et al., 2015; Belin & Duncan, 2016). Under global consensus criteria, documented progression requires consistent change beyond measurement noise in at least two clinical domains—anterior corneal curvature, posterior corneal curvature, or corneal thinning / altered pachymetric progression—rather than reliance on a single scalar cutoff alone (Gomes et al., 2015). In co-managed clinical workflows, however, baseline and follow-up examinations often come from different imaging modalities: a community clinic may capture an anterior-only Placido videokeratograph (reporting simulated keratometry at keratometric index $n_k = 1.3375$), whereas a referral center captures Scheimpflug or anterior-segment OCT tomography (reporting modeled two-surface corneal power with stromal index $n_c = 1.376$ and aqueous index $n_a = 1.336$, anterior/posterior best-fit sphere [BFS] elevation, and pachymetry).
+Timely detection of keratoconus progression guides referral for corneal cross-linking (CXL) before irreversible stromal thinning and irregular astigmatism accumulate @gomes2015 @belin2016. Under global consensus criteria, documented progression requires consistent change beyond measurement noise in at least two clinical domains: anterior corneal curvature, posterior corneal curvature, or corneal thinning. A single scalar cutoff is not enough @gomes2015.
 
-Within-device repeatability limits have been characterized for Scheimpflug tomography (McAlinden, Khadka & Pesudovs, 2011), and inter-device agreement has been studied between a combined AS-OCT/Placido instrument and Scheimpflug cameras (Savini et al., 2018) as well as between MS-39 and Pentacam HR in mild-to-severe keratoconus (Seiler, Mueller & Baiao, 2022). Here we analyze the mathematical consequences of directly subtracting non-harmonized cross-device measurements against illustrative scalar thresholds (such as $tau = 1.00$ D anterior steepening or an illustrative $15$ µm posterior-elevation comparison value). Using unmodified upstream FormalGen (Marom & Buehler, 2026), companion Lean 4.12.0 proofs, and synthetic 3D differential-geometry and 6-DOF $S E(3)$ rigid-registration tests (including discrete ICP following Besl & McKay, 1992), we formalize when scalar cross-device comparison is mathematically separable versus non-comparable, distinguishing known constant offsets from unobservable eye-specific posterior-geometry uncertainty.
+In co-managed care, the baseline and follow-up examinations often come from different devices. A community clinic may capture an anterior-only Placido map and report simulated keratometry (SimK) at the keratometric index $n_k = 1.3375$. A referral center may use Scheimpflug imaging or anterior-segment optical coherence tomography (AS-OCT). It can then report a modeled two-surface corneal power with a stromal index $n_c = 1.376$ and an aqueous index $n_a = 1.336$, elevation over a best-fit sphere (BFS), and pachymetry. Both may also report a maximum anterior curvature ($K_"max"$).
 
-= Machine-Checked Impossibility & Abstention Theorems (Lean 4.12.0 + FormalGen)
+Repeatability within one device has been characterized for the Pentacam HR @mcalinden2011. Agreement between devices has been studied for a combined AS-OCT and Placido instrument against Scheimpflug cameras @savini2018, and for the MS-39 against the Pentacam HR in mild to severe keratoconus @seiler2022. We ask a different question: what follows mathematically when measurements that were never harmonized are subtracted and compared with a scalar cutoff? We use $tau = 1.00$ D for anterior steepening and 15~µm for posterior elevation. Both values are illustrative.
 
-== Unmodified FormalGen Static Composition
-
-We verify a two-map exact-SI (`m`, `1`, `1/m`) static composition using unmodified upstream FormalGen (Apache-2.0, #R(data, "fg_static_theorems") theorems, #R(data, "fg_static_axioms_audited") audited declarations, no admitted proofs, standard Lean axioms only) over the declared model domain $R_a in [5.5, 9.5]$ mm, posterior-to-anterior radius ratio $rho = R_p / R_a in [0.70, 0.88]$, pachymetry $t_c in [380, 620]$ µm, fixation decentration $delta in [0, 0.60]$ mm, alignment residual bound $r_"align" in [0, 2.0]$ D, progression threshold $tau_D in [0.5, 2.0]$ D, optical-zone radius $a_"zone" in [3.0, 4.5]$ mm, and indices $n_a in [1.335, 1.337]$, $n_c in [1.375, 1.377]$, $n_k in [1.337, 1.338]$:
-
-- *Corneal convention map:* Maps $(R_a, rho, t_c, delta, r_"align", tau_D)$ together with box parameters $(a_"zone", n_a, n_c, n_k)$ to single-surface SimK power $P_"SimK" = (n_k - 1) / R_a$, modeled paraxial thick-cornea Gaussian power $P_G = (n_c - 1) / R_a + (n_a - n_c) / (rho R_a) - (t_c / n_c)[(n_c - 1) / R_a][(n_a - n_c) / (rho R_a)]$, convention bias $b_"conv" = P_"SimK" - P_G$, and paraboloid decentration tilt half-span $e_"dec" = (a_"zone" delta) / R_a$. Domain preservation proves $b_"conv" in [0.30, 4.00]$ D (exact box range ≈0.46–3.61 D, strictly positive everywhere on the domain) and $e_"dec" in [0, 0.50]$ mm (max $0.491$ mm).
-- *Comparability map:* Maps $(P_"SimK", P_G, b_"conv", e_"dec", r_"align", tau_D)$ to total discrepancy budget $B_"total" = r_"align" + b_"conv"$ and threshold margin $tau_D - (r_"align" + b_"conv")$.
-
-== Companion Impossibility, Directional-Offset & Gating Theorems
-
-Companion Lean 4.12.0 modules (#R(data, "wave3_tomo_theorems") domain theorems and #R(data, "bridge_p08_theorems") FormalGen bridges; #R(data, "total_custom_theorems") audited theorems under standard axioms only) formalize five results combining classical paraxial corneal optics, paraboloid geometry, and bounded-error interval separation (the contribution here is their machine-checked formal composition and application to cross-device corneal measurement models):
-
-1. *Paraxial Two-Surface Convention Discrepancy & Posterior-Only Blindness:* Proves the exact criterion for $P_G < P_"SimK"$:
-   $ (n_c - n_k) n_c R_p + t_c (n_c - 1)(n_c - n_a) < (n_c - n_a) n_c R_a. $
-   When anterior radius $R_a > 0$ is unchanged while posterior radius steepens ($0 < R_(p,2) < R_(p,1)$) and pachymetry does not thicken ($t_2 lt.eq t_1$, under $(n_c - 1) t_1 < n_c R_a$), Placido SimK registers identically zero change ($Delta P_"SimK" = 0$) whereas modeled two-surface Gaussian power strictly decreases ($P_(G,2) < P_(G,1)$).
-2. *Paraboloid Decentration Tilt-Piston Decomposition & Steeper-Paraboloid Amplification:* A pure lateral fixation shift $delta$ of a paraboloidal cornea $z(x, y) = (x^2 + y^2) / (2 R)$ decomposes identically into a spurious planar tilt and apical piston:
-   $ z(x - delta, y) - z(x, y) = -(delta / R) x + delta^2 / (2 R). $
-   The resulting paraboloid tilt half-span $e_"dec" (a, delta, R) = (a delta) / R$ increases strictly with decentration $delta$ and, for $a > 0$ and $delta > 0$, is strictly larger for smaller paraboloid radii ($0 < R_2 < R_1 => e_"dec" (a, delta, R_1) < e_"dec" (a, delta, R_2)$).
-3. *Symmetric Uncalibrated Budget — Abstention Equivalence & Point-Hypothesis Binary Impossibility:* Under $|Delta_"obs" - Delta_"true"| lt.eq B$ with $B = r_"align" + b_"conv"$ and cutoff $tau > 0$:
-   - *Abstention Equivalence:* No observation $Delta_"obs" in RR$ can guarantee stability ($|Delta_"true"| < tau$), false-alarm reachability from a stable eye ($Delta_"true" = 0 -> Delta_"obs" gt.eq tau$), and zero-change masking of threshold progression ($Delta_"true" = tau -> Delta_"obs" = 0$) are each exact equivalences to $r_"align" + b_"conv" gt.eq tau$. (Even when $B gt.eq tau$, sufficiently large observations $Delta_"obs" gt.eq tau + B$ still guarantee $Delta_"true" gt.eq tau$ under this bound.)
-   - *Binary Classifier Impossibility:* Whenever $r_"align" + b_"conv" gt.eq tau / 2$, *no* binary classifier $"clf" : RR -> "Bool"$ without abstention can guarantee both zero false alarms on $Delta_"true" = 0$ and zero misses on $Delta_"true" = tau$.
-4. *Directional-Offset Dichotomy vs. Unobservable Posterior-Width Overlap:* Subtracting a known constant directional offset ($b_"lo" = b_"hi"$) removes the offset, not alignment error; under the declared interval model $Delta_"obs" - Delta_"true" in [b_"lo" - r_"align", b_"hi" + r_"align"]$, zero-error classification of the two point hypotheses $Delta_"true" = 0$ and $Delta_"true" = tau$ exists *if and only if*:
-   $ (exists "clf" : RR -> "Bool", "zero false alarms at " 0 and "zero misses at " tau) <==> (b_"hi" - b_"lo") + 2 r_"align" < tau. $
-   In particular, even at zero offset uncertainty ($b_"lo" = b_"hi"$), separation requires $2 r_"align" < tau$. Because an anterior-only Placido scan omits posterior geometry, $b_"conv" (R_a, rho, t_c)$ varies over an *unobservable* eye-specific interval: at keratoconic cone radius $R_a =$ #R(data, "unobs_kc_Ra") mm across $rho in [0.70, 0.88]$ and $t_c in [380, 620]$ µm, $b_"conv" in$ [#R(data, "unobs_kc_blo"), #R(data, "unobs_kc_bhi")] D, giving width $b_"hi" - b_"lo" =$ #R(data, "unobs_kc_width") D $> tau = 1.00$ D (#R(data, "unobs_norm_width") D at $R_a = 7.75$ mm). For the two point hypotheses and this mixed-convention scalar, fixed population-offset subtraction cannot remove overlap in the observation sets (distinct from harmonized anterior endpoints or multi-feature classifiers).
-5. *Sound Two-Rule Gating, Positive-Threshold Tightness & FormalGen Bridges:* For any hard error bound $B = r_"align" + b_"conv" gt.eq 0$: return `VERIFIED_STABLE` if $|Delta_"obs"| + B < tau$, `VERIFIED_PROGRESSION` if $Delta_"obs" - B gt.eq tau$, and `NOT_COMPARABLE` (abstain) otherwise. The first rule guarantees $|Delta_"true"| < tau$, the second guarantees $Delta_"true" gt.eq tau$, and every observation in the positive-threshold ambiguity interval $[tau - B, tau + B)$ admits both below-threshold and at-or-above-threshold truths (abstention for strongly negative flattening $Delta_"obs" lt.eq -(tau - B)$ reflects the conservative two-sided stability rule rather than progression ambiguity). Three bridge theorems apply these guarantees directly to FormalGen's emitted static map within its declared domain ($r_"align" in [0, 2.0]$ D; scenarios with larger alignment budgets are evaluated against the general companion discrepancy theorem).
-
-= Synthetic 3D Float64 JAX Tests & 6-DOF Registration Analysis
-
-== Local Two-Surface Paraxial Model & 3-Grid Convergence
-
-We test three analytical 3D anterior/posterior corneal surfaces on an $8.0$ mm optical zone ($r lt.eq 4.0$ mm) in float64 JAX, with base surface sag $z_"base" (r) = r^2 / (R (1 + sqrt(1 - (1 + Q) r^2 / R^2)))$ and posterior base offset $t_0$:
-- *Normal prolate:* $R_a = 7.75$ mm, $Q_a = -0.26$, $R_p = 6.50$ mm, $Q_p = -0.20$, $t_0 = 540$ µm.
-- *Post-myopic-LASIK oblate:* $R_a = 9.00$ mm, $Q_a = +0.65$, $R_p = 6.50$ mm, $Q_p = -0.20$, $t_0 = 440$ µm ($rho =$ #R(data, "lasik_rho")).
-- *Asymmetric keratoconus:* Prolate base ($R_a = 7.45$ mm, $Q_a = -0.35$, $R_p = 6.10$ mm, $Q_p = -0.30$, $t_0 = 470$ µm) superposed with a $C^infinity$ inferior-temporal Gaussian protrusion at $(0.85, -1.15)$ mm ($sigma_c = 1.45$ mm; baseline $A_a = 80$ µm, $A_p = 105$ µm; progressing $A_a = 92$ µm, $A_p = 142$ µm, $t_0 = 452$ µm; synthetic posterior-change case: $A_a = 80$ µm unchanged, $R_p = 5.85$ mm, $A_p = 142$ µm, $t_0 = 452$ µm).
-
-At each anterior point $(x, y, z_a)$ we construct the symmetric $2 times 2$ Weingarten shape operator $S_a$ in the local orthonormal anterior principal tangent frame, trace the anterior surface normal to intersect the posterior surface via float64 Newton iteration (normal stromal distance $t_"normal"$, e.g., #R(data, "kc_t_norm_um") µm at the keratoconic cone), express the posterior curvature tensor $S_p$ in that shared transverse frame, and combine them via a local paraxial transfer model $bold(P)_G = bold(F)_a + bold(F)_p - (t_"normal" / n_c) bold(F)_a bold(F)_p$ (following the thick-lens power matrix form of Keating, 1981), symmetrizing $bold(P)_"sym" = 1/2 (bold(P)_G + bold(P)_G^T)$ to extract steepest-meridian power and trace-invariant spherical equivalent $1/2 "tr"(bold(P)_G)$. The anterior normal locates the posterior evaluation point but need not be normal to the posterior surface; oblique-incidence Snell refraction is not modeled, and outputs are modeled paraxial powers rather than vendor-specific ray-traced total corneal power. Tilted follow-up scans are rendered under exact nonlinear 3D rigid motion $q = R(omega) p + t$ with $(R(omega), t) in S E(3)$ via implicit Newton ray-surface intersection. Our modeled coaxial axial curvature proxy is evaluated over $r in [0.5, 3.5]$ mm centered at the specular-normal vertex proxy $nabla z_2 (x_v, y_v) = (0, 0)$ using radial slope curvature $kappa_"ax" = (partial_r z) / (r W)$ with full-gradient factor $W = sqrt(1 + (partial_r z)^2 + (r^(-1) partial_theta z)^2)$ identically in both continuous autodiff and discrete 2nd-order polar finite differences.
-
-Uniform $r = 2.0$ 3-grid convergence (Celik et al., 2008) on circular polar grids (`16×32 → 32×64 → 64×128`) gives near-second-order observed convergence for the listed outputs: baseline posterior BFS matched-landmark cone elevation converges monotonically (#R(data, "gci_bfs_f3") $->$ #R(data, "gci_bfs_f2") $->$ #R(data, "gci_bfs_f1") µm, extrapolated #R(data, "gci_bfs_ext") µm, $p_"obs" =$ #R(data, "gci_bfs_p"), fine GCI #R(data, "gci_bfs_pct")%), longitudinal Witness C matched-landmark refit BFS jump gives $p_"obs" =$ #R(data, "gci_w3_p") (GCI #R(data, "gci_w3_pct")%), posterior BFS radius gives $p_"obs" =$ #R(data, "gci_rbfs_p") (GCI #R(data, "gci_rbfs_pct")%), and discrete 2nd-order polar finite-difference axial $K_"max"$ differs from continuous autodiff by #R(data, "gci_fd_vs_ana_D") D (GCI #R(data, "gci_kmax_pct")%).
-
-On the asymmetric keratoconic surface displaced by Euler rotation $[2.4, -1.8, 2.5] degree$ and translation $[0.28, -0.22, 0.06]$ mm (raw elevation RMSE #R(data, "reg_raw_rmse_um") µm, P2V #R(data, "reg_raw_p2v_um") µm), continuous noiseless same-model 6-DOF $S E(3)$ Levenberg–Marquardt optimization recovers pose to apparent floating-point precision (#raw(R(data, "reg_trans_err_um")) µm translation error, #raw(R(data, "reg_rot_err_deg")) deg printed geodesic rotation error, #raw(R(data, "reg_post_rmse_um")) µm RMSE). Separately, on discrete bilinear-interpolated Cartesian heightmaps (`25×25 → 49×49 → 97×97`, $r = 2.0$), 6-DOF discrete ICP (Besl & McKay, 1992) RMSE decreases monotonically from #R(data, "dicp_25_rmse_um") µm to #R(data, "dicp_49_rmse_um") µm to #R(data, "dicp_97_rmse_um") µm (Celik 3-grid difference-ratio observed order $p_"obs" =$ #R(data, "dicp_p_obs")\; pairwise log-log slopes $1.93$ coarse-to-medium, $2.06$ medium-to-fine, $1.99$ overall; fine-grid pose error #R(data, "dicp_97_trans_um") µm and #R(data, "dicp_97_rot_deg") deg).
+We prove when a scalar change across devices can support a decision and when a rule must abstain, using unmodified upstream FormalGen @marom2026 and companion proofs in Lean 4.12.0. The proofs separate a known constant offset, which can be subtracted, from an offset that depends on unmeasured posterior geometry, which cannot (@fig:map). Synthetic 3D corneas and rigid registration with six degrees of freedom (6-DOF) then illustrate the laws and show where a practical error estimate fails.
 
 #figure(
-  image("../evidence/fig1_p08_abstention_phase_and_decentration.png", width: 96%),
-  caption: [(A) Cross-device comparability phase diagram for $tau = 1.00$ D plotting each scenario at its endpoint-specific discrepancy estimate $(b_"conv", r_"align,est")$. All unharmonized SimK-vs.-two-surface pairs lie in $B gt.eq tau$ (where no observation can guarantee $|Delta_"true"| < tau$), while both aligned and unified scenarios lie inside $B < tau / 2$. (B) Specular-vertex-centered axial $K_"max"$ drift under pure ocular tilt ($0$–$5 degree$, zero true disease change): a $3 degree$ tilt shifts keratoconic axial $K_"max"$ by #R(data, "tilt_3deg_kc_ax") D while normal corneas stay within #R(data, "tilt_3deg_norm_ax") D and sampled principal $K_"max"$ shifts by only #R(data, "tilt_3deg_kc_pr") D (principal curvatures at corresponding points are rigid-motion invariant). Inset: 3D lateral decentration elevation bias at $a = 4.0$ mm vs. the exact paraboloid tilt half-span reference $(a delta) / R$ (at $delta = 0.30$ mm, conicoid/KC 3D bias of #R(data, "dec_0p3_norm_num") / #R(data, "dec_0p3_kc_num") µm exceeds the base-radius paraboloid reference #R(data, "dec_0p3_norm_lean") / #R(data, "dec_0p3_kc_lean") µm by ≈12%).],
-)
+  image("figures/fig1_comparability_map.pdf", width: 100%),
+  caption: [When a cross-device change supports a decision, for $tau = 1.00$ D. (a) Regions of the symmetric error budget $B$. Circles show the modeled convention bias alone for a normal cornea, a keratoconic cone, and a post-LASIK cornea (left to right). The raw scenarios and the circles lie where no observation can guarantee stability. Squares show both scenarios after registration with one anterior convention. Alignment terms are estimates and not bounds. (b) Observations that a true change of 0 or $tau$ can produce. With a known offset (here #R(data, "kc_conv_bias_cone") D) and an alignment error of ±0.20 D, the two sets are separate. When posterior shape and thickness are unseen, they overlap even without alignment error.],
+) <fig:map>
 
-== Endpoint-Specific Discrepancy Estimates & Three Synthetic Scenarios
+= Formal Model
 
-For each synthetic scenario below, we specify the target change, both observation operators, their common aperture, and the sign of the convention difference. When the target is anterior-only change, harmonizing applies the same anterior power operator to both anterior maps; when the target is two-surface change, a single-visit tomogram does not recover missing posterior curvature and pachymetry at an earlier Placido-only visit. To avoid using simulated ground-truth pose as an input, empirical alignment discrepancy estimates $r_"align,est" = L_"ep" dot "RMSE"_"elev" + 0.010$ D calibrate endpoint sensitivity $L_"ep"$ solely from four canonical $plus.minus 2 degree$ baseline tilts with a $1.5 times$ multiplier ($L_"ax" = 0.02867$ D/µm, rounded #R(data, "lip_ax_D_per_um") D/µm for axial $K_"max"$; $L_"pr" =$ #R(data, "lip_pr_D_per_um") D/µm for principal $K_"max"$). *Crucially, these estimates are zero-ground-truth heuristics, not validated worst-case upper bounds*—as explicitly exposed by Witness B's aligned axial endpoint below. Even at zero alignment error, modeled SimK-minus-two-surface bias exceeds $1.00$ D at all reported model evaluation sites: #R(data, "norm_conv_bias") D on normal prolate (#R(data, "norm_P_simk") vs. #R(data, "norm_P_true") D), #R(data, "kc_conv_bias_cone") D at the keratoconic cone (#R(data, "kc_P_simk_cone") vs. #R(data, "kc_P_true_cone") D; unperturbed keratoconic base apex #R(data, "kc_P_simk_apex") vs. #R(data, "kc_P_true_apex") D, difference #R(data, "kc_conv_bias_apex") D), and #R(data, "lasik_conv_bias") D post-LASIK (#R(data, "lasik_P_simk") vs. #R(data, "lasik_P_true") D).
+== FormalGen Composition
 
-#figure(
-  image("../evidence/fig2_p08_witnesses_and_registration.png", width: 96%),
-  caption: [(A) Three synthetic cross-device scenarios evaluated with endpoint-specific discrepancy estimates on matched endpoints: Witness A (false-progression scenario on a stable cornea), Witness B (masked progression on a steepening cone), and Witness C (synthetic posterior steepening and thinning with unchanged anterior geometry). (B) Uniform $r = 2.0$ log-log convergence of polar posterior BFS matched-landmark cone elevation error ($p_"obs" =$ #R(data, "gci_bfs_p")) and discrete Cartesian raster 6-DOF ICP RMSE (Celik $p_"obs" =$ #R(data, "dicp_p_obs")) tracking the $O(h^2)$ reference slope.],
-)
+The static model has two stages. The first takes the anterior radius $R_a$, the posterior-to-anterior radius ratio $rho = R_p \/ R_a$, the central thickness $t_c$, the fixation decentration $delta$, the alignment residual $r_"align"$, and the cutoff $tau_D$. It returns SimK, the paraxial thick-cornea Gaussian power $P_G$, their difference $b_"conv"$, and a decentration tilt half-span $e_"dec"$ over a zone of radius $a_"zone"$:
+
+$ P_"SimK" = (n_k - 1) / R_a, quad P_G = (n_c - 1) / R_a + (n_a - n_c) / (rho R_a) - t_c / n_c (n_c - 1) / R_a (n_a - n_c) / (rho R_a), $
+
+$ b_"conv" = P_"SimK" - P_G, quad e_"dec" = (a_"zone" delta) / R_a. $
+
+The second stage passes on $b_"conv"$ and $e_"dec"$ and returns the total budget $B = r_"align" + b_"conv"$ and the margin $tau_D - B$. All quantities use SI units (m, 1/m, and 1).
+
+The declared domain is $R_a in [5.5, 9.5]$ mm, $rho in [0.70, 0.88]$, $t_c in [380, 620]$ µm, $delta in [0, 0.60]$ mm, $r_"align" in [0, 2.0]$ D, $tau_D in [0.5, 2.0]$ D, and $a_"zone" in [3.0, 4.5]$ mm. The indices lie in $n_a in [1.335, 1.337]$, $n_c in [1.375, 1.377]$, and $n_k in [1.337, 1.338]$. Domain preservation proves $b_"conv" in [0.30, 4.00]$ D and $e_"dec" in [0, 0.50]$ mm, so the convention bias is strictly positive everywhere in this domain. The closed form gives an actual range of about #fixed(box_low, 2) to #fixed(box_high, 2) D and a largest $e_"dec"$ of about #fixed(span_high, 3) mm.
+
+Unmodified upstream FormalGen (commit #raw(R(data, "vendor_commit_short")), Apache-2.0) accepts this composition under Lean 4.12.0 with Mathlib. The artifact contains #R(data, "fg_static_theorems") theorems and audits the axioms of #R(data, "fg_static_axioms_audited") declarations, #n_upstream of them from FormalGen's own library. It contains no `sorry` and uses only the standard axioms `propext`, `Classical.choice`, and `Quot.sound`. The theorems cover definedness, domain preservation, nonempty domains, unit consistency, and equality with a frozen reference formula. One of them (`defined_map_1`) states only `True`, because the second stage contains no division.
+
+== Companion Theorems
+
+The library module `OptoFormalWave3.TomographyBridge` proves #R(data, "wave3_tomo_theorems") theorems about the scalar model. The module `Projects.P08` adds #R(data, "bridge_p08_theorems") bridges, which state results directly on FormalGen's emitted `Candidate` map. It imports the artifact through a namespace wrapper whose text transformation is checked by SHA-256. The file `Projects/P08Audit.lean` audits the axioms of all #R(data, "total_custom_theorems") theorems, which @tbl:theorems states. The optics, paraboloid geometry, and interval arguments are classical. The contribution is their machine-checked composition and its application to corneal measurements across devices.
 
 #figure(
   table(
-    columns: (27%, 15%, 13%, 12%, 14%, 19%),
-    inset: 4.3pt,
-    align: (left, right, right, right, left, left),
-    stroke: 0.4pt + luma(170),
-    fill: (x, y) => if y == 0 { rgb("#e9eff5") } else { none },
-    [*Synthetic Scenario / Endpoint*], [*Imposed $Delta$*], [*Raw $Delta_"obs"$*], [*Est. $B$*], [*Raw Gate*], [*Aligned + Unified*],
-    [A. False Progression (Stable KC, Axial $K_"max"$)], [`0.00 D`], [#R(data, "wf_raw_delta") D], [#R(data, "wf_raw_B") D], [`NOT_COMPARABLE`], [#R(data, "wf_aligned_delta") D (below-threshold output)],
-    [B. Masked Progression (Growing KC, Tangential $K_"max"$)], [#R(data, "wm_true_pr") D], [#R(data, "wm_raw_delta") D], [#R(data, "wm_raw_B") D], [`NOT_COMPARABLE`], [#R(data, "wm_aligned_pr") D (above-threshold output)],
-    [B (Axial Audit). Same Growing KC, Axial $K_"max"$], [#R(data, "wm_true_ax") D], [—], [Est. $r$: #R(data, "wm_aligned_ax_r") D], [Heuristic fails bound], [#R(data, "wm_aligned_ax") D (actual err $0.35$ D $> 0.072$ D)],
-    [C. Posterior & Thinning Change (Unchanged Anterior)], [BFS #R(data, "wp_cone_refit_um") µm refit / #R(data, "wp_cone_fixed_um") µm fixed], [SimK #R(data, "wp_delta_simk") D], [Not evaluable (ant.-only)], [Anterior-only uninformative], [Two-surface #R(data, "wp_cone_comeri_D") D + paired BFS rise],
+    columns: (3.05in, 1fr),
+    align: left + top,
+    toprule,
+    table.header([*Lean theorem*], [*Proved statement*]),
+    midrule,
+    [`corneal_two_surface_vs_simk_identity`],
+    [For nonzero radii and $n_c$, $P_G - P_"SimK"$ equals one explicit fraction with denominator $n_c R_a R_p$.],
+    [`simk_overestimates_true_power_iff`],
+    [For positive $R_a$, $R_p$, and $n_c$, $P_G < P_"SimK"$ if and only if @eq:criterion holds.],
+    [`gullstrand_simk_overestimates_true_power`],
+    [With $n_c = 1.376$, $n_a = 1.336$, and $n_k = 1.3375$, the same condition implies $P_G < P_"SimK"$.],
+    [`posterior_only_ectasia_simk_blind`],
+    [If $R_a$ is unchanged, $0 < R_(p,2) < R_(p,1)$, $t_2 <= t_1$, $1 < n_c$, $n_a < n_c$, and $(n_c - 1) t_1 < n_c R_a$, then $Delta P_"SimK" = 0$ and $P_(G,2) < P_(G,1)$.],
+    [`paraboloid_shift_tilt_piston_decomposition`],
+    [A lateral shift of a paraboloid adds exactly the tilt and piston of @eq:shift.],
+    [`decentration_elevation_bias_strict_mono_delta` \ `decentration_elevation_bias_steeper_cornea_worse`],
+    [For $a, R > 0$, $e_"dec" = a delta \/ R$ increases strictly with $delta$. For $a, delta > 0$ and $0 < R_2 < R_1$, the smaller radius has the larger $e_"dec"$.],
+    [`strict_non_comparability_iff`],
+    [For $r_"align", b_"conv" >= 0$ and $tau > 0$, every $Delta_"obs"$ admits some $abs(Delta_"true") >= tau$ if and only if $B >= tau$.],
+    [`false_alarm_from_stable_iff` \ `masked_progression_zero_obs_iff`],
+    [For $tau > 0$, $Delta_"true" = 0$ can produce $Delta_"obs" >= tau$ if and only if $B >= tau$. The same condition lets $Delta_"true" = tau$ produce $Delta_"obs" = 0$.],
+    [`binary_classifier_impossibility_half_tau`],
+    [If $B >= tau\/2$ with $tau > 0$, no rule $RR -> "Bool"$ avoids every false alarm at $Delta_"true" = 0$ and every miss at $Delta_"true" = tau$.],
+    [`three_zone_gate_soundness`],
+    [$abs(Delta_"obs") < tau - B$ implies $abs(Delta_"true") < tau$, and $Delta_"obs" >= tau + B$ implies $Delta_"true" >= tau$. Every $Delta_"obs"$ from $tau - B$ up to but excluding $tau + B$ admits truths below $tau$ and at or above $tau$.],
+    [`directional_offset_dichotomy`],
+    [For $tau > 0$ and errors in $[b_"lo" - r_"align", b_"hi" + r_"align"]$, an error-free two-way rule for 0 and $tau$ exists if and only if $(b_"hi" - b_"lo") + 2 r_"align" < tau$.],
+    midrule,
+    [`p08_fg_bridge_conv_bias_positive`],
+    [The emitted bias equals the library formula with $R_p = rho R_a$ and is at least 0.3 D.],
+    [`p08_fg_bridge_non_comparable_iff`],
+    [The emitted margin is at most 0 if and only if every $Delta_"obs"$ admits some $abs(Delta_"true") >= tau_D$.],
+    [`p08_fg_bridge_decentration_elevation`],
+    [The emitted $e_"dec"$ equals the library formula and lies in $[0, 0.5]$ mm.],
+    bottomrule,
   ),
-  caption: [Summary of the three synthetic cross-device scenarios ($tau = 1.00$ D illustrative anterior cutoff; $15$ µm illustrative posterior-elevation comparison value) using endpoint-specific discrepancy estimates (illustrative outputs, not formally validated numerical bounds).],
-)
+  caption: [Machine-checked comparability theorems (Lean 4.12.0), with $B = r_"align" + b_"conv"$. Statements about $Delta_"obs"$ and $Delta_"true"$ assume $abs(Delta_"obs" - Delta_"true") <= B$ unless an error interval is given. Names that begin with `p08` belong to `Projects.P08`, and all others belong to the library module. Every proof uses standard axioms only and contains no `sorry`.],
+) <tbl:theorems>
 
-- *Witness A (False-Progression Scenario — OCT Baseline to Misaligned Placido Follow-Up, Axial $K_"max"$):* Comparing baseline OCT two-surface axial peak power against a tilted Placido SimK axial map of the *same stable* keratoconic cornea yields raw $Delta_"obs" =$ #R(data, "wf_raw_delta") D ($b_"conv" = +$#R(data, "wf_bconv") D, tilt shift $+0.40$ D, raw RMSE #R(data, "reg_raw_rmse_um") µm, $r_"align,est" = 127.46 times 0.02867 + 0.010 =$ #R(data, "wf_ralign_obs") D, total estimate $B =$ #R(data, "wf_raw_B") D, evaluated under the general companion theorem since $3.66 > 2.0$ D), triggering `NOT_COMPARABLE`. After 6-DOF alignment and unified anterior axial SimK convention on both scans, $Delta_"aligned" =$ #R(data, "wf_aligned_delta") D ($r_"align,est" =$ #R(data, "wf_aligned_r") D) → illustrative below-threshold output.
-- *Witness B (Masked-Progression Scenario — Placido Baseline to Tilted OCT Follow-Up, Tangential vs. Axial Audit):* On the truly steepening keratoconic cornea (#R(data, "wm_true_pr") D imposed anterior steepest-meridian tangential steepening; matched-landmark posterior BFS rise #R(data, "wm_post_cone_refit_um") µm independently refit $8.0$ mm BFS and #R(data, "wm_post_cone_fixed_um") µm fixed baseline BFS—kept distinct because refitted spheres absorb part of the protrusion), comparing baseline Placido tangential SimK against tilted OCT modeled two-surface tangential power yields raw $Delta_"obs" =$ #R(data, "wm_raw_delta") D—a signed discrepancy of $-2.17$ D relative to the $+1.90$ D imposed anterior change ($b_"conv" = 2.16$ D magnitude leaving $-0.01$ D residual; $B =$ #R(data, "wm_raw_B") D → `NOT_COMPARABLE`). After 6-DOF registration (non-rigid residual #R(data, "wm_reg_rmse_um") µm RMSE) and unified anterior tangential SimK convention, $Delta_"aligned" =$ #R(data, "wm_aligned_pr") D ($r_"align,est" =$ #R(data, "wm_aligned_pr_r") D) → illustrative above-threshold output. *Critical non-bound counterexample on the axial endpoint:* Applying the same alignment to the extrinsic axial $K_"max"$ endpoint yields #R(data, "wm_aligned_ax") D versus the true #R(data, "wm_true_ax") D—an actual error of $0.35$ D, nearly $5 times$ larger than the tilt-calibrated estimate #R(data, "wm_aligned_ax_r") D ($2.16 times 0.02867 + 0.010$ D). This directly proves that small height RMSE does not upper-bound second-derivative axial curvature drift under non-rigid progression, reinforcing the geometric advantage of intrinsic tangential/principal curvature endpoints.
-- *Witness C (Synthetic Posterior Steepening & Thinning with Unchanged Anterior Geometry):* Holding the anterior surface identical while steepening the posterior base/cone ($R_p = 5.85$ mm, $A_p = 142$ µm) and reducing base separation ($t_0 = 452$ µm) yields $Delta "SimK" =$ #R(data, "wp_delta_simk") D (anterior-only maps are not evaluable for posterior endpoints), whereas matched-landmark posterior elevation increases by #R(data, "wp_cone_refit_um") µm (independently refit $8.0$ mm BFS) and #R(data, "wp_cone_fixed_um") µm (fixed baseline BFS), while modeled local two-surface cone power shifts #R(data, "wp_cone_comeri_D") D (#R(data, "wp_cone_se_D") D spherical equivalent).
+The exact criterion for a two-surface power below SimK is
 
-= Verification Scope, Limitations, and Disclosures
+#[
+  #set math.equation(numbering: "(1)")
+  $ (n_c - n_k) n_c R_p + t_c (n_c - 1)(n_c - n_a) < (n_c - n_a) n_c R_a. $ <eq:criterion>
+]
+
+Posterior steepening without thickening therefore lowers $P_G$ while SimK stays the same. The SimK half of this statement holds by definition, because SimK does not take the posterior surface as an input.
+
+For a paraboloid $z(x, y) = (x^2 + y^2) \/ (2R)$, a lateral fixation shift $delta$ adds a spurious planar tilt and an apical piston:
+
+#[
+  #set math.equation(numbering: "(1)")
+  $ z(x - delta, y) - z(x, y) = -(delta / R) x + delta^2 / (2 R). $ <eq:shift>
+]
+
+== Abstention Rules
+
+Under the symmetric model $abs(Delta_"obs" - Delta_"true") <= B$, the gate returns one of three outputs. It returns _stable_ if $abs(Delta_"obs") + B < tau$, _progression_ if $Delta_"obs" - B >= tau$, and _abstain_ otherwise. The first output guarantees $abs(Delta_"true") < tau$, and the second guarantees $Delta_"true" >= tau$. Both guarantees hold only when $B$ is a hard bound on the error.
+
+When $B >= tau$, no observation can return _stable_. A sufficiently large observation, $Delta_"obs" >= tau + B$, still guarantees progression. Abstention between $tau - B$ and $tau + B$ is unavoidable, because such an observation admits truths on both sides of the cutoff. Abstention for strong flattening, $Delta_"obs" <= -(tau - B)$, has another cause. It reflects the two-sided definition of stability and not ambiguity about progression.
+
+The bridges place three results on FormalGen's emitted map: positive bias, the non-comparability equivalence, and the range of $e_"dec"$. The gate, the two-way impossibility, and the dichotomy are library results without a bridge. They also apply to alignment terms above the FormalGen limit of 2.0 D.
+
+== Unseen Posterior Geometry
+
+A device pair with a known, constant offset satisfies $b_"lo" = b_"hi"$. Subtraction then removes the offset but not the alignment error, so separation still requires $2 r_"align" < tau$. A Placido map omits $rho$ and $t_c$, and the offset is then known only as an interval. For an anterior radius of #R(data, "unobs_kc_Ra") mm, as at the keratoconic cone below, $rho in [0.70, 0.88]$ and $t_c in [380, 620]$ µm give $b_"conv"$ from #R(data, "unobs_kc_blo") to #R(data, "unobs_kc_bhi") D. The width of #R(data, "unobs_kc_width") D exceeds $tau$. At $R_a = 7.75$ mm the width is #R(data, "unobs_norm_width") D. Reversing the order of the devices changes the sign of the interval and not its width.
+
+Subtracting a fixed population offset therefore cannot separate the two point hypotheses $Delta_"true" = 0$ and $Delta_"true" = tau$ for this mixed scalar (@fig:map(b)). The result does not apply to harmonized anterior endpoints or to rules that use several features. The ranges are the declared model domain and not a measured population distribution.
+
+= Synthetic Corneal Model
+
+== Test Surfaces
+
+We evaluate analytical anterior and posterior surfaces in double precision with JAX. @tbl:surfaces lists them. Each surface has the conicoid sag
+
+$ z_"base" (r) = r^2 / (R (1 + sqrt(1 - (1 + Q) r^2 \/ R^2))), $
+
+and the posterior surface is offset by $t_0$. Keratoconic (KC) surfaces add a smooth Gaussian protrusion of amplitude $A_a$ or $A_p$, with a standard deviation of 1.45 mm and a center at $(0.85, -1.15)$ mm. The protrusion is shifted to vanish at the origin, so $t_0$ is the separation there.
 
 #figure(
   table(
-    columns: (25%, 75%),
-    inset: 4.6pt,
-    stroke: 0.4pt + luma(170),
-    fill: (x, y) => if y == 0 { rgb("#e9eff5") } else { none },
-    [*Epistemic Layer*], [*Scope & Verification Status in This Study*],
-    [Mathematically Proved (Lean 4.12.0)], [Conditional theorems for declared scalar discrepancy models: paraxial thick-cornea vs. SimK discrepancy, posterior-only power blindness, paraboloid decentration decomposition and steeper-radius amplification, Abstention Equivalence ($B gt.eq tau$), point-hypothesis Binary Impossibility and Directional-Offset Dichotomy, and two-rule gating soundness with $[tau - B, tau + B)$ tightness, bridged to FormalGen's static proof artifact on its declared box (no admitted proofs; standard axioms only).],
-    [Synthetic Numerical Tests (3D JAX + ICP)], [Local two-surface paraxial curvature-tensor model along anterior-normal intersections; near-second-order 3-grid Celik convergence on posterior BFS cone elevation (#R(data, "gci_bfs_pct")%), longitudinal cone jump (#R(data, "gci_w3_pct")%), and discrete axial $K_"max"$ (#R(data, "gci_kmax_pct")%); noiseless same-model 6-DOF recovery and discrete ICP convergence ($p_"obs" =$ #R(data, "dicp_p_obs")); and three synthetic scenarios illustrating both unified tangential recovery and axial heuristic-bound failure ($0.35$ vs. $0.072$ D).],
-    [Clinical & Measurement Boundaries], [Analytical surfaces omit epithelial remodeling, oblique-incidence Snell refraction, scarred-stroma distortion, tear-film noise, and clinical test–retest variance (McAlinden et al., 2011; Seiler et al., 2022). For two independent Gaussian measurements with equal within-subject SD $S_w$, $1.96 sqrt(2) S_w approx 2.77 S_w$ is a 95% repeatability limit rather than a hard bound; clinical cross-device deployment requires endpoint-specific bias, repeatability, and covariance estimates with probabilistic coverage stated separately from the deterministic theorems, alongside multi-domain progression consensus (Gomes et al., 2015).],
+    columns: (1.9fr, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr, 1fr),
+    align: (left, center, center, center, center, center, center, center),
+    toprule,
+    table.header([*Surface*], [$R_a$ (mm)], [$Q_a$], [$R_p$ (mm)], [$Q_p$], [$t_0$ (µm)], [$A_a$ (µm)], [$A_p$ (µm)]),
+    midrule,
+    [Normal, prolate], [7.75], [−0.26], [6.50], [−0.20], [540], [0], [0],
+    [Post-myopic-LASIK, oblate], [9.00], [+0.65], [6.50], [−0.20], [440], [0], [0],
+    [KC, baseline], [7.45], [−0.35], [6.10], [−0.30], [470], [80], [105],
+    [KC, steepened (B)], [7.45], [−0.35], [6.10], [−0.30], [452], [92], [142],
+    [KC, posterior change (C)], [7.45], [−0.35], [5.85], [−0.30], [452], [80], [142],
+    bottomrule,
   ),
-  caption: [Explicit separation of formally proved conditional scalar laws, synthetic 3D differential-geometry/registration tests, and clinical boundaries.],
-)
+  caption: [Parameters of the five synthetic corneas. The post-LASIK surface has $rho =$ #R(data, "lasik_rho"). Letters name the scenarios that use the follow-up surfaces.],
+) <tbl:surfaces>
 
-== Reproducibility, Licensing, and Disclosures
+== Power Operators
 
-All Lean 4.12.0 companion proofs, the author-supplied FormalGen map specifications and generated static artifact (built on unmodified upstream FormalGen under Apache-2.0; Marom & Buehler, 2026), the 3D differential-geometry and 6-DOF registration scripts, and raw numerical tables are currently available by request (Apache-2.0); a versioned public archive has not yet been posted. *Commercial and financial disclosures:* The author is developing separate proprietary multi-device corneal export parsers and clinical referral-bridge software outside this open-research preprint. The author has no financial interest in any corneal topography or tomography manufacturer.
+At each anterior point we form the symmetric $2 times 2$ shape operator in an orthonormal tangent frame. Newton iteration follows the anterior normal to the posterior surface and gives a normal stromal distance $t_"normal"$, for example #R(data, "kc_t_norm_um") µm at the KC cone. The anterior principal directions are projected onto the posterior tangent plane, and the posterior curvature tensor is expressed in those directions. A local paraxial transfer model in the thick-lens matrix form of #cite(<keating1981>, form: "prose") combines the two surfaces:
 
-= References
+$ bold(P)_G = bold(F)_a + bold(F)_p - t_"normal" / n_c bold(F)_a bold(F)_p. $
 
-#set text(size: 8.5pt)
-#set par(leading: 0.43em)
+We report the power along the steepest anterior meridian, which is the first diagonal entry of $bold(P)_G$, and the spherical equivalent $1/2 "tr"(bold(P)_G)$. The anterior normal locates the posterior point but need not be normal to the posterior surface. Oblique Snell refraction is not modeled. The outputs are modeled paraxial powers and not the ray-traced total corneal power of any vendor.
 
-1. Belin, M. W., & Duncan, J. K. (2016). Keratoconus: the ABCD grading system. _Klinische Monatsblätter für Augenheilkunde_, 233(6), 701–707. DOI: `10.1055/s-0042-100626`, PMID: `26789119`.
-2. Besl, P. J., & McKay, N. D. (1992). A method for registration of 3-D shapes. _IEEE Transactions on Pattern Analysis and Machine Intelligence_, 14(2), 239–256. DOI: `10.1109/34.121791`.
-3. Celik, I. B., Ghia, U., Roache, P. J., Freitas, C. J., Coleman, H., & Raad, P. E. (2008). Procedure for estimation and reporting of uncertainty due to discretization in CFD applications. _Journal of Fluids Engineering_, 130(7), 078001. DOI: `10.1115/1.2960953`.
-4. Gomes, J. A. P., Tan, D., Rapuano, C. J., Belin, M. W., Ambrósio, R. Jr., Guell, J. L., Malecaze, F., Nishida, K., Sangwan, V. S., & Group of Panelists. (2015). Global consensus on keratoconus and ectatic diseases. _Cornea_, 34(4), 359–369. DOI: #box[`10.1097/ICO.0000000000000408`], PMID: `25738235`.
-5. Keating, M. P. (1981). A system matrix for astigmatic optical systems: I. Introduction and dioptric power relations. _American Journal of Optometry and Physiological Optics_, 58(10), 810–819. DOI: #box[`10.1097/00006324-198110000-00006`], PMID: `7304708`.
-6. Marom, L., & Buehler, M. J. (2026). FormalGen: Agentic formalization and verification of physical mechanisms for compositional design. _arXiv:2611.41809_, `https://github.com/lamm-mit/FormalGen` (Apache-2.0).
-7. McAlinden, C., Khadka, J., & Pesudovs, K. (2011). A comprehensive evaluation of the precision (repeatability and reproducibility) of the Oculus Pentacam HR. _Investigative Ophthalmology & Visual Science_, 52(10), 7731–7737. DOI: #box[`10.1167/iovs.10-7093`], PMID: `21810981`.
-8. Savini, G., Schiano-Lomoriello, D., & Hoffer, K. J. (2018). Repeatability of automatic measurements by a new anterior segment optical coherence tomographer combined with Placido topography and agreement with 2 Scheimpflug cameras. _Journal of Cataract & Refractive Surgery_, 44(4), 471–478. DOI: #box[`10.1016/j.jcrs.2018.02.015`], PMID: `29705008`.
-9. Seiler, T. G., Mueller, M., & Baiao, T. M. (2022). Repeatability and comparison of corneal tomography in mild to severe keratoconus between the anterior segment OCT MS-39 and Pentacam HR. _Journal of Refractive Surgery_, 38(4), 250–255. DOI: #box[`10.3928/1081597X-20220114-02`], PMID: `35412926`.
+Two endpoints summarize each map over an annulus from 0.5 to 3.5 mm. The _principal_ $K_"max"$ is the largest principal curvature and is intrinsic to the surface. The _axial_ $K_"max"$ is the largest value of
+
+$ kappa_"ax" = (partial_r z) / (r W), quad W = sqrt(1 + (partial_r z)^2 + (r^(-1) partial_theta z)^2), $
+
+where $r$ is the distance from the point of zero slope. That point is a proxy for the specular vertex of a Placido image and not a reflection ray trace. Here, SimK means any anterior curvature scaled by $n_k - 1$. It is not the ring-averaged output of an instrument.
+
+== Rigid Registration
+
+Follow-up scans are rendered under an exact rigid motion $q = R(omega) p + t$, where $omega$ is a rotation vector, by implicit Newton intersection. A Levenberg-Marquardt solver then estimates all six pose parameters. It minimizes height differences at 1153 points within 3.2 mm of the axis. It uses no nearest-point search and therefore differs from the iterative closest point method of #cite(<besl1992>, form: "prose").
+
+== Numerical Checks
+
+*Smooth recovery.* The baseline KC surface is displaced by a rotation vector of (2.4, −1.8, 2.5)° and a translation of (0.28, −0.22, 0.06) mm. The elevation difference is then #R(data, "reg_raw_rmse_um") µm as a root-mean-square error (RMSE) and #R(data, "reg_raw_p2v_um") µm peak to valley. Registration returns a translation error of about #sci(R(data, "reg_trans_err_um")) µm, an RMSE of about #sci(R(data, "reg_post_rmse_um")) µm, and a printed rotation error of zero. The arccosine behind that zero cannot resolve angles below about $10^(-6)$ degrees. Fits of the normal and post-LASIK surfaces leave about #sci(R(data, "reg_norm_rmse_um")) and #sci(R(data, "reg_lasik_rmse_um")) µm, but an axisymmetric surface does not identify roll about its own axis. These are noiseless tests in which the model matches the data exactly.
+
+*Sampled recovery.* We repeat the KC fit against bilinear interpolation of rasters with 25×25, 49×49, and 97×97 points. @tbl:grid lists the RMSE. The pairwise log-log slopes are about 1.95 and 2.04. On the finest raster, the pose error is still #R(data, "dicp_97_trans_um") µm and #R(data, "dicp_97_rot_deg")°, so a small height residual does not imply an equally exact pose.
+
+*Grid refinement.* Polar grids of 16×32, 32×64, and 64×128 samples on the 8.0 mm zone give near-second-order convergence for the listed outputs, following #cite(<celik2008>, form: "prose"). Cone elevation is read at the fixed cone landmark. The finite-difference axial $K_"max"$ differs from the automatic-differentiation value by approximately #R(data, "gci_fd_vs_ana_D") D. The indices describe the discretization error of each listed output and not the accuracy of the model.
+
+#figure(
+  table(
+    columns: (2.5fr, 1fr, 1fr, 1fr, 1fr, 1.15fr),
+    align: (left, center, center, center, center, center),
+    toprule,
+    table.header([*Output*], [*Coarse*], [*Medium*], [*Fine*], [*Order $p$*], [*Fine GCI (%)*]),
+    midrule,
+    [Posterior cone elevation over BFS (µm)], R(data, "gci_bfs_f3"), R(data, "gci_bfs_f2"), R(data, "gci_bfs_f1"), R(data, "gci_bfs_p"), R(data, "gci_bfs_pct"),
+    [Change in that elevation, scenario C], [], [], [], R(data, "gci_w3_p"), R(data, "gci_w3_pct"),
+    [Posterior BFS radius], [], [], [], R(data, "gci_rbfs_p"), R(data, "gci_rbfs_pct"),
+    [Axial $K_"max"$, finite difference], [], [], [], R(data, "gci_kmax_p"), R(data, "gci_kmax_pct"),
+    [Mean axial curvature power], [], [], [], R(data, "gci_kmean_p"), R(data, "gci_kmean_pct"),
+    midrule,
+    [Raster registration RMSE (µm)], R(data, "dicp_25_rmse_um"), R(data, "dicp_49_rmse_um"), R(data, "dicp_97_rmse_um"), R(data, "dicp_p_obs"), [],
+    bottomrule,
+  ),
+  caption: [Three-grid studies with a refinement ratio of 2 and the fine-grid convergence index (GCI). Blank cells are not stored in the receipts. The cone elevation extrapolates to #R(data, "gci_bfs_ext") µm.],
+) <tbl:grid>
+
+= Results
+
+== Convention Bias
+
+Even without alignment error, the modeled SimK exceeds the two-surface power by more than 1.00 D at every site in @tbl:bias. The symmetric budget then satisfies $B >= tau$, and no observed mixed-convention change can return _stable_.
+
+#figure(
+  table(
+    columns: (2.2fr, 1fr, 1.2fr, 1fr),
+    align: (left, center, center, center),
+    toprule,
+    table.header([*Evaluation site*], [*SimK (D)*], [*Two-surface (D)*], [*Bias (D)*]),
+    midrule,
+    [Normal cornea, apex], R(data, "norm_P_simk"), R(data, "norm_P_true"), R(data, "norm_conv_bias"),
+    [KC cone, steepest meridian], R(data, "kc_P_simk_cone"), R(data, "kc_P_true_cone"), R(data, "kc_conv_bias_cone"),
+    [KC base conicoid, apex without protrusion], R(data, "kc_P_simk_apex"), R(data, "kc_P_true_apex"), R(data, "kc_conv_bias_apex"),
+    [Post-LASIK cornea, apex], R(data, "lasik_P_simk"), R(data, "lasik_P_true"), R(data, "lasik_conv_bias"),
+    bottomrule,
+  ),
+  caption: [Modeled convention bias $P_"SimK" - P_G$ without alignment error. Each bias is rounded after subtraction, so one differs by 0.01 D from the difference of the printed powers.],
+) <tbl:bias>
+
+== Tilt and Decentration
+
+The baseline KC surface has an axial $K_"max"$ of #R(data, "kc_axial_max") D and a principal $K_"max"$ of #R(data, "kc_princ_max") D. Pure tilt changes the axial endpoint without any disease change (@fig:tilt(a)). At 3°, the KC axial $K_"max"$ shifts by #R(data, "tilt_3deg_kc_ax") D, and at 5° by #R(data, "tilt_5deg_kc_ax") D. It crosses 1.00 D between 2° and 3°. The normal axial value shifts by #R(data, "tilt_3deg_norm_ax") D at 3° and by less than 0.02 D at every sampled tilt. The sampled principal $K_"max"$ of the KC surface shifts by only #R(data, "tilt_3deg_kc_pr") D at 3°, because rigid motion preserves the principal curvatures at corresponding points.
+
+#figure(
+  image("figures/fig2_tilt_decentration.pdf", width: 100%),
+  caption: [Spurious change under pure rigid motion, with no disease change. (a) The axial $K_"max"$ of the keratoconic surface exceeds the illustrative 1.00 D cutoff between 2° and 3° of tilt. The normal axial value and the keratoconic principal value stay close to zero. (b) Half the difference between the elevation changes at $x = -4.0$ and $x = +4.0$ mm. The 3D surfaces (solid) exceed the paraboloid half-span $a delta \/ R$ for the base radius (dashed). At 0.30 mm the excess is about 12%.],
+) <fig:tilt>
+
+Lateral decentration also creates elevation differences (@fig:tilt(b)). At $delta = 0.30$ mm and $a = 4.0$ mm, the bias is #R(data, "dec_0p3_norm_num") µm for the normal surface and #R(data, "dec_0p3_kc_num") µm for the KC surface. The paraboloid formula gives #R(data, "dec_0p3_norm_lean") and #R(data, "dec_0p3_kc_lean") µm from the base radii, so it underestimates both. Uncorrected bias of this size is far above the 15 µm comparison value.
+
+== Error Estimates
+
+Each scenario below fixes the target change, both observation operators, their common annulus, and the sign of the convention difference. When the target is anterior change, harmonizing means applying one anterior operator to both anterior maps. When the target is two-surface change, one tomogram cannot restore the posterior curvature and thickness missing from an earlier Placido visit.
+
+The alignment term is estimated without the simulated pose or the simulated true change:
+
+$ r_"align,est" = L_"ep" dot "RMSE"_"elev" + 0.010 "D". $
+
+The sensitivity $L_"ep"$ is 1.5 times the largest shift per micrometer over four baseline tilts of ±2° about two axes. It is #l_axial D/µm for the axial endpoint (stored as #R(data, "lip_ax_D_per_um")). For the principal endpoint, the code never returns less than 0.0020 D/µm, and this floor sets the stored value of #R(data, "lip_pr_D_per_um") D/µm. The formula needs anterior elevation from both visits, which a Placido system must reconstruct.
+
+These estimates are heuristics and not validated worst-case bounds. The convention bias for a scenario is the difference between two map maxima, which need not occur at the same point.
+
+== Three Scenarios
+
+@tbl:scenarios and @fig:scenarios(a) summarize the scenarios, which the code and receipts call witnesses.
+
+#figure(
+  table(
+    columns: (1.75fr, 1.2fr, 1.05fr, 0.95fr, 0.95fr, 1.55fr),
+    align: (left, left, left, left, left, left),
+    toprule,
+    table.header([*Scenario and endpoint*], [*Imposed change*], [*Raw $Delta_"obs"$*], [*Estimated error*], [*Raw output*], [*Registered, one convention*]),
+    midrule,
+    [A. Stable KC, \ axial $K_"max"$], [0.00 D], [#R(data, "wf_raw_delta") D], [$B =$ #R(data, "wf_raw_B") D], [abstain], [#R(data, "wf_aligned_delta") D ± #R(data, "wf_aligned_r") D, \ stable],
+    [B. Steepening KC, \ principal $K_"max"$], [#R(data, "wm_true_pr") D], [#signed(R(data, "wm_raw_delta")) D], [$B =$ #R(data, "wm_raw_B") D], [abstain], [#R(data, "wm_aligned_pr") D ± #R(data, "wm_aligned_pr_r") D, \ progression],
+    [B. Steepening KC, \ axial $K_"max"$ audit], [#R(data, "wm_true_ax") D], [not evaluated], [not evaluated], [not evaluated], [#R(data, "wm_aligned_ax") D ± #R(data, "wm_aligned_ax_r") D, \ but actual error #fixed(missed, 2) D],
+    [C. Posterior change, \ anterior unchanged], [elevation #R(data, "wp_cone_refit_um") µm (refit), #R(data, "wp_cone_fixed_um") µm (fixed)], [SimK \ #R(data, "wp_delta_simk") D], [not evaluable], [uninformative], [two-surface power \ #signed(R(data, "wp_cone_comeri_D")) D],
+    bottomrule,
+  ),
+  caption: [Synthetic scenarios with $tau = 1.00$ D. Refit and fixed refer to the sphere against which posterior cone elevation is measured. The ± values are estimates and not validated bounds, so the outputs are illustrative.],
+) <tbl:scenarios>
+
+*A. False progression.* The baseline is the two-surface axial maximum from a tomographer, and the follow-up is a tilted Placido map of the same stable cornea. The raw change of #R(data, "wf_raw_delta") D combines a convention bias of +#R(data, "wf_bconv") D and a tilt shift of +#R(data, "wf_tilt_actual") D. The estimated alignment term is $#R(data, "reg_raw_rmse_um") times #l_axial + 0.010 =$ #R(data, "wf_ralign_obs") D, and $B =$ #R(data, "wf_raw_B") D. This term lies above the FormalGen limit of 2.0 D, so the library theorem applies and not the bridge. The gate abstains. After registration, with the anterior axial convention on both scans, the change is #R(data, "wf_aligned_delta") D.
+
+*B. Masked progression.* The cornea steepens by #R(data, "wm_true_pr") D along its steepest anterior meridian. Its posterior cone elevation rises by #R(data, "wm_post_cone_refit_um") µm over a refitted sphere and by #R(data, "wm_post_cone_fixed_um") µm over the fixed baseline sphere. The two values differ because a refitted sphere absorbs part of the protrusion. The follow-up tomogram is rotated by (−1.5, 1.0, 1.5)° and shifted by (0.18, −0.12, 0.04) mm. Comparing its two-surface power with the baseline Placido value gives #signed(R(data, "wm_raw_delta")) D, a discrepancy of −#fixed(masked, 2) D. Convention bias explains #R(data, "wm_raw_bconv") D of it and leaves about −0.01 D. With an alignment term of #R(data, "wm_raw_ralign") D and $B =$ #R(data, "wm_raw_B") D, the gate abstains. After registration, with a residual of #R(data, "wm_reg_rmse_um") µm RMSE from the real shape change, one anterior convention recovers #R(data, "wm_aligned_pr") D.
+
+#figure(
+  image("figures/fig3_scenarios_grid.pdf", width: 100%),
+  caption: [Scenario outcomes and grid refinement. (a) Observed change (circles), its estimated error (bars), and the imposed change (diamonds). Mixed conventions make a stable cone look progressive (A) and a steepening cone look stable (B). Registration with one anterior convention recovers both endpoints. The axial audit fails: the imposed change lies outside the estimated error. In scenario C, SimK does not move while the modeled two-surface power falls. (b) Cone elevation error over the BFS, measured from its extrapolate, and raster registration RMSE. Both follow the second-order reference slope.],
+) <fig:scenarios>
+
+*Failure on the axial endpoint.* The same registration gives an axial change of #R(data, "wm_aligned_ax") D, while the true value is #R(data, "wm_true_ax") D. The error of about #fixed(missed, 2) D is nearly 5 times the estimate of #R(data, "wm_aligned_ax_r") D ($#R(data, "wm_reg_rmse_um") times #l_axial + 0.010$). The rule would still return _progression_ with that estimate. With the actual error as its budget, it would abstain. This counterexample shows that a small height RMSE does not bound the drift of an axial curvature, which depends on derivatives of the height, when the shape itself changes. It favors intrinsic principal-curvature endpoints in this model.
+
+*C. Posterior change.* The anterior surface is identical, while the posterior base and cone steepen and the base separation falls from 470 to 452 µm. SimK changes by #R(data, "wp_delta_simk") D by construction, so an anterior-only map cannot evaluate this change. Posterior cone elevation rises from #R(data, "wp_base_cone_um") to #R(data, "wp_follow_cone_um") µm over refitted spheres (#R(data, "wp_cone_refit_um") µm) and by #R(data, "wp_cone_fixed_um") µm over the fixed baseline sphere. The modeled two-surface power changes by #signed(R(data, "wp_cone_comeri_D")) D along the steepest meridian of the cone, by #signed(R(data, "wp_cone_se_D")) D as a spherical equivalent, and by #signed(R(data, "wp_apex_power_D")) D at the apex of the base conicoid.
+
+= Scope and Limits
+
+@tbl:scope separates what is proved, what is simulated, and what still needs clinical measurement.
+
+#figure(
+  table(
+    columns: (1.35in, 1fr),
+    align: left + top,
+    toprule,
+    table.header([*Evidence layer*], [*Scope and status in this study*]),
+    midrule,
+    [Mathematically proved \ (Lean 4.12.0)],
+    [Conditional theorems for declared scalar error models: the two-surface and SimK discrepancy, SimK blindness to posterior change, paraboloid decentration, the abstention equivalence, the two-way impossibility and the offset dichotomy for two point hypotheses, and the gate with its unavoidable ambiguity interval. On FormalGen's emitted map: positive bias, the non-comparability equivalence, and the range of $e_"dec"$.],
+    [Numerically simulated \ (3D JAX)],
+    [A local paraxial two-surface model along anterior normals, near-second-order convergence (fine GCI of #R(data, "gci_bfs_pct")%, #R(data, "gci_w3_pct")%, and #R(data, "gci_kmax_pct")% for cone elevation, its change, and axial $K_"max"$), noiseless pose recovery, raster registration with an order of #R(data, "dicp_p_obs"), and three scenarios. They include one failure of the error estimate (#fixed(missed, 2) D against #R(data, "wm_aligned_ax_r") D).],
+    [Requires clinical \ measurement],
+    [Bias, repeatability, and covariance of each endpoint on each device pair, with probabilistic coverage stated separately from the deterministic theorems, together with consensus criteria that use several clinical domains @gomes2015.],
+    bottomrule,
+  ),
+  caption: [Separation of proved scalar laws, synthetic tests, and clinical questions that this study does not answer.],
+) <tbl:scope>
+
+*No clinical claim.* The study gives mathematical and computational principles for a gate. It is not a cleared medical device and not a standalone directive for CXL treatment.
+
+*Surface model.* The analytical surfaces omit epithelial remodeling, tear-film noise, oblique Snell refraction, ray distortion through scarred stroma, and clinical test-retest variance @mcalinden2011 @seiler2022.
+
+*Hard bounds and repeatability.* For two independent Gaussian measurements with equal within-subject standard deviation $S_w$, $1.96 sqrt(2) S_w approx 2.77 S_w$ is a 95% repeatability limit and not a hard bound. Using it as $B$ does not carry over the guarantees of the theorems.
+
+*Verified code.* The Lean theorems concern real numbers. The Python simulator and the demonstration script are tested but not formally verified. The demonstration script applies the gate to fixed example inputs that differ from the scenarios. Its functions for reading surface files are not called, and its elevation difference pairs points by file order without checking their coordinates.
+
+*Gate history.* All #receipt.checks.len() recorded checks pass: #checks.total_count named checks, the replayed acceptance of the FormalGen artifact, and the audit of axioms and wrapper. The file `evidence/expected.json` holds #limits.len() thresholds and labels them as frozen before the simulation, but the public record cannot confirm that order. Six further checks were added during an internal adversarial review that first blocked the work on #review.blocking_findings_closed.len() issues. The review led to the offset dichotomy, the estimates without simulated truth, the angular term in the finite differences, and the matched-meridian power model. The study was replayed afterward, and the review record gives a final verdict of approved. The receipt stores only pass flags for these checks. One check, `observable_envelope_soundness_W1_W2`, concerns whether the estimates contain the simulated error. The worker computes that test for both stages of A and for the principal endpoint of B. It does not compute it for the axial endpoint of B, where the estimate fails.
+#assert.eq(review.verdict, "APPROVED")
+
+= Conclusion and Discussion
+
+Cross-device change fails as a scalar for two different reasons, and they need different remedies. Misalignment is a property of the two scans. Registration can reduce it, and an endpoint that does not depend on the viewing axis suffers less from it. Convention bias is a property of the quantity itself. No amount of registration removes it, and subtraction removes only the part that is known.
+
+This distinction gives a practical order of work. First express both visits in one anterior convention, then register, and only then compare the change with a cutoff. If the question concerns the posterior surface and one visit is anterior-only, the missing data cannot be computed, and the comparison should stop there.
+
+The axial failure is a warning about error estimates in general. A sensitivity calibrated on rigid tilts of one shape does not cover a change in shape, yet that change is what progression monitoring looks for. An estimate that is used as a bound must be tested on changing corneas and not only on moved ones.
+
+We propose paired measurements of the same eyes on both devices, with repeated scans and a common anterior export. They would show whether the interval width found here is realistic and how often a gate would abstain. A measured posterior distribution narrower than the declared ranges would shrink the width and could restore separation for some eyes.
+
+= Disclosures and Availability
+
+*Financial disclosures.* The author has no financial interest in any corneal topography or tomography manufacturer.
+
+*Commercial disclosures.* The author is developing separate proprietary software that reads corneal exports from multiple devices and supports clinical referral. That software is not part of this release. The repository also describes commercial licensing in `LICENSE-COMMERCIAL.md`.
+
+*Availability.* Proofs, axiom audits, simulation code, a demonstration script, and receipts are distributed under Apache-2.0 at #link(repo) (Zenodo DOI #doi_link("10.5281/zenodo.25333568")\; concept DOI #doi_link("10.5281/zenodo.25052819")). FormalGen is at #link("https://github.com/lamm-mit/FormalGen").
+
+*Missing build inputs.* The public tree does not contain everything needed to rebuild the proofs or replay the full study. Rebuilding the proofs also requires a Lean project with Mathlib and FormalGen's `Static` module. The full replay also requires the replay script (`verify_p08.sh`), the FormalGen model file (`formalgen_p08.py`), and the sandbox runner. The simulation worker, `sim/p08_sandbox_worker.py`, runs on its own with JAX when it is given an output path. The raw solver output (`sim_raw.json`) is not included, so only its digest and the rounded values in `evidence/results.json` are public. The five-digit axial sensitivity comes from that output.
+
+*Reproduction.* The figures (Python 3 with `numpy`, `matplotlib`, and the Liberation Sans font) and this document (Typst 0.15.1) can be regenerated from the repository root:
+
+```bash
+python3 paper/make_figures.py
+typst compile --root . --creation-timestamp 1797465600 paper/paper.typ paper/paper.pdf
+```
+
+The figure script reruns the study with a NumPy port of the worker, because the receipts do not store the curves. It stops if any simulated value in `evidence/results.json` disagrees at the stored precision. Registration residuals at the rounding floor are checked only against their gates.
+
+#set list(tight: true, spacing: 0.30em)
+*Version history.* Version 1.1.0 revises the text and figures and leaves the proofs, study code, and receipts of v1.0.0 (#doi_link("10.5281/zenodo.25052820")) unchanged. It corrects or clarifies the following points in the v1.0.0 text:
+
+- *Bridges.* Version 1.0.0 said that the bridges apply the gate guarantees to FormalGen's map. They cover positive bias, the non-comparability equivalence, and the range of $e_"dec"$ only. The comment above the third bridge also claims monotonicity in $delta$, which only a library theorem proves. @tbl:theorems now names all #R(data, "total_custom_theorems") theorems. Version 1.0.0 named none of them.
+- *Registration method.* Version 1.0.0 called the raster fit iterative closest point. The code minimizes height differences without a nearest-point search. The receipt keys with the prefix `dicp` are preserved.
+- *Rotation.* The stated pose angles are components of a rotation vector and not Euler angles.
+- *Reported power.* Version 1.0.0 said that the steepest-meridian power comes from the symmetrized matrix. The reported values use the steepest anterior meridian. The largest eigenvalue of the symmetrized matrix is computed but not stored in the receipts.
+- *Endpoint name.* The endpoint that v1.0.0 called tangential $K_"max"$ is the largest principal curvature.
+- *Sensitivity.* The principal sensitivity of #R(data, "lip_pr_D_per_um") D/µm is a floor in the code and not a calibrated value.
+- *Raster slopes.* Version 1.0.0 printed pairwise slopes of 1.93 and 2.06, computed from rounded values. The stored order confines the middle RMSE to #fixed(mid_low, 3) to #fixed(mid_high, 3) µm, and the slopes to #slopes.at(0) to #slopes.at(1) and #slopes.at(2) to #slopes.at(3).
+- *Normal tilt shift.* The shift of #R(data, "tilt_3deg_norm_ax") D is the value at 3° and not the largest over the sweep.
+- *Output labels.* The labels `VERIFIED_STABLE` and `VERIFIED_PROGRESSION` of v1.0.0 do not occur in the code, which uses a different prefix for the same two outputs.
+- *Scenario details.* The pose in scenario B, the apex power change in scenario C, and the orders for axial $K_"max"$ and mean axial power are new in the text.
+- *Availability.* Version 1.0.0 said that the materials were available by request and that no public archive existed. They are public.
+- *Figures.* Three pure vector drawings (`paper/figures/*.pdf`) replace the duplicate raster copies in `paper/` (preserved verbatim in `evidence/`). Panel (b) of @fig:map is new. Decentration now has its own panel in @fig:tilt, with a paraboloid reference for both surfaces. @fig:scenarios(a) adds the estimated errors and the axial audit.
+
+The preserved `evidence/receipt.json` lists a PDF digest (`70869d3d...`) that differs from the digest of the released v1.0.0 PDF in `SHA256SUMS` (`e3e6e987...`). The PubMed identifiers of v1.0.0 are retained in `paper/refs.yml` (correcting the Savini 2018 PMID to `29672435`).
+
+#show bibliography: set par(spacing: 0.40em)
+#bibliography("refs.yml", style: "harvard-cite-them-right", title: [References])

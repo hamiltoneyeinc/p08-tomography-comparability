@@ -1,0 +1,158 @@
+belin2016:
+  type: article
+  author:
+    - "Belin, M. W."
+    - "Duncan, J. K."
+  title: "Keratoconus: the ABCD grading system"
+  parent:
+    type: periodical
+    title: "Klinische Monatsblätter für Augenheilkunde"
+    volume: 233
+    issue: 6
+  date: 2016
+  page-range: 701-707
+  serial-number:
+    doi: "10.1055/s-0042-100626"
+    pmid: "26789119"
+
+besl1992:
+  type: article
+  author:
+    - "Besl, P. J."
+    - "McKay, N. D."
+  title: "A method for registration of 3-D shapes"
+  parent:
+    type: periodical
+    title: "IEEE Transactions on Pattern Analysis and Machine Intelligence"
+    volume: 14
+    issue: 2
+  date: 1992
+  page-range: 239-256
+  serial-number:
+    doi: "10.1109/34.121791"
+
+celik2008:
+  type: article
+  author:
+    - "Celik, Ismail B."
+    - "Ghia, Urmila"
+    - "Roache, Patrick J."
+    - "Freitas, Christopher J."
+    - "Coleman, Hugh W."
+    - "Raad, Peter E."
+  title: "Procedure for estimation and reporting of uncertainty due to discretization in CFD applications"
+  parent:
+    type: periodical
+    title: "Journal of Fluids Engineering"
+    volume: 130
+    issue: 7
+  date: 2008
+  page-range: "078001"
+  serial-number:
+    doi: "10.1115/1.2960953"
+
+gomes2015:
+  type: article
+  author:
+    - "Gomes, J. A. P."
+    - "Tan, D."
+    - "Rapuano, C. J."
+    - "Belin, M. W."
+    - "Ambrósio Jr., R."
+    - "Guell, J. L."
+    - "Malecaze, F."
+    - "Nishida, K."
+    - "Sangwan, V. S."
+    - name: "Group of Panelists"
+  title: "Global consensus on keratoconus and ectatic diseases"
+  parent:
+    type: periodical
+    title: "Cornea"
+    volume: 34
+    issue: 4
+  date: 2015
+  page-range: 359-369
+  serial-number:
+    doi: "10.1097/ICO.0000000000000408"
+    pmid: "25738235"
+
+keating1981:
+  type: article
+  author:
+    - "Keating, M. P."
+  title: "A system matrix for astigmatic optical systems: I. Introduction and dioptric power relations"
+  parent:
+    type: periodical
+    title: "American Journal of Optometry and Physiological Optics"
+    volume: 58
+    issue: 10
+  date: 1981
+  page-range: 810-819
+  serial-number:
+    doi: "10.1097/00006324-198110000-00006"
+    pmid: "7304708"
+
+marom2026:
+  type: misc
+  author:
+    - "Marom, Lee"
+    - "Buehler, Markus J."
+  title: "FormalGen: Agentic formalization and verification of physical mechanisms for compositional design"
+  publisher: "arXiv:2611.41809, posted November 30, 2026"
+  date: 2026
+  url: "https://arxiv.org/abs/2611.41809"
+  note: "Code: https://github.com/lamm-mit/FormalGen (Apache-2.0)"
+
+mcalinden2011:
+  type: article
+  author:
+    - "McAlinden, C."
+    - "Khadka, J."
+    - "Pesudovs, K."
+  title: "A comprehensive evaluation of the precision (repeatability and reproducibility) of the Oculus Pentacam HR"
+  parent:
+    type: periodical
+    title: "Investigative Ophthalmology & Visual Science"
+    volume: 52
+    issue: 10
+  date: 2011
+  page-range: 7731-7737
+  serial-number:
+    doi: "10.1167/iovs.10-7093"
+    pmid: "21810981"
+
+savini2018:
+  type: article
+  author:
+    - "Savini, G."
+    - "Schiano-Lomoriello, D."
+    - "Hoffer, K. J."
+  title: "Repeatability of automatic measurements by a new anterior segment optical coherence tomographer combined with Placido topography and agreement with 2 Scheimpflug cameras"
+  parent:
+    type: periodical
+    title: "Journal of Cataract & Refractive Surgery"
+    volume: 44
+    issue: 4
+  date: 2018
+  page-range: 471-478
+  serial-number:
+    doi: "10.1016/j.jcrs.2018.02.015"
+    pmid: "29672435"
+
+seiler2022:
+  type: article
+  author:
+    - "Seiler, T. G."
+    - "Mueller, M."
+    - "Baiao, T. M."
+  title: "Repeatability and comparison of corneal tomography in mild to severe keratoconus between the anterior segment OCT MS-39 and Pentacam HR"
+  parent:
+    type: periodical
+    title: "Journal of Refractive Surgery"
+    volume: 38
+    issue: 4
+  date: 2022
+  page-range: 250-255
+  serial-number:
+    doi: "10.3928/1081597X-20220114-02"
+    pmid: "35412926"
