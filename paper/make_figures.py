@@ -682,7 +682,9 @@ def check_statements():
     require(tilt["normal_axial"][3] < largest < 0.02, f"largest normal shift {largest:.4f} D")
     rmse = [row[0] for row in raster_study()]
     slopes = math.log2(rmse[0] / rmse[1]), math.log2(rmse[1] / rmse[2])
-    require(abs(slopes[0] - 1.95) < 0.025 and abs(slopes[1] - 2.04) < 0.025, f"raster slopes {slopes}")
+    overall = 0.5 * math.log2(rmse[0] / rmse[2])
+    require(f"{slopes[0]:.2f}" == "1.95" and f"{slopes[1]:.2f}" == "2.02" and f"{overall:.2f}" == "1.99",
+            f"raster slopes {slopes}, overall {overall:.5f}")
 
 
 def check_gates():
@@ -779,7 +781,7 @@ def fig1_comparability_map(write_png):
                                 relpos=(0.05, 0.0)), zorder=4)
     handles = [
         Patch(facecolor=TINTS[0], edgecolor=BLACK, linewidth=0.4, label=r"$B < \tau/2$: two-way rule exists"),
-        Patch(facecolor=TINTS[1], edgecolor=BLACK, linewidth=0.4, label=r"$\tau/2 \leq B < \tau$: must abstain"),
+        Patch(facecolor=TINTS[1], edgecolor=BLACK, linewidth=0.4, label=r"$\tau/2 \leq B < \tau$: abstention needed"),
         Patch(facecolor=TINTS[2], edgecolor=BLACK, linewidth=0.4, label=r"$B \geq \tau$: no stable call"),
         Line2D([], [], linestyle="none", marker="o", markersize=5, color=BLUE, label="Convention bias alone", **MARK),
     ]
